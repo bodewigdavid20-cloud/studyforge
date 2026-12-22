@@ -1,0 +1,15 @@
+# === PRIVATSPHÄRE-SCHUTZ FÜR KOSTENLOSES GITHUB PAGES ===
+# Deine persönlichen Vorlesungsinhalte, Lernstände und lokalen Pfade
+# werden NIEMALS ins öffentliche GitHub-Repo hochgeladen!
+content/
+data/
+materials/
+config.json
+
+# === BUILD & ABHÄNGIGKEITEN ===
+node_modules/
+app/node_modules/
+app/dist/
+*.log
+.DS_Store
+Thumbs.db

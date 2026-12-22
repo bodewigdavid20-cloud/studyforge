@@ -1,0 +1,13 @@
+{
+  "name": "lernplattform-workspace",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "npm --prefix app run dev",
+    "build": "npm --prefix app run build",
+    "build:pwa": "npm --prefix app run build:pwa",
+    "preview": "npm --prefix app run preview",
+    "validate": "node scripts/validate-content.mjs"
+  }
+}

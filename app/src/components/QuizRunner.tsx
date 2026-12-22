@@ -1,0 +1,891 @@
+import React, { useEffect, useMemo, useState } from 'react';
+import {
+  CheckCircle2,
+  XCircle,
+  Clock,
+  Play,
+  Flag,
+  BookOpen,
+  AlertTriangle,
+  ArrowRight,
+  ArrowLeft,
+  RotateCcw,
+  Copy,
+  Check,
+  Bookmark,
+  Smartphone,
+  ChevronDown,
+  ChevronUp,
+} from 'lucide-react';
+import type { ModuleData, ProgressData, Quiz, QuizQuestion } from '../types';
+import { checkNumericAnswer, getProblemQuestions } from '../lib/learning';
+import { AssetImage, RichText } from './RichText';
+import type { FlagTarget } from './FlagModal';
+
+export interface QuizStartPreset {
+  mode: 'quiz' | 'problems';
+  moduleId?: string;
+  quizId?: string;
+}
+
+interface ActiveQuestionEntry {
+  moduleId: string;
+  moduleTitle: string;
+  topicTitle: string;
+  question: QuizQuestion;
+}
+
+interface ActiveQuizSession {
+  quizId: string;
+  title: string;
+  moduleId: string;
+  startedAt: number;
+  entries: ActiveQuestionEntry[];
+}
+
+interface QuestionAnswerState {
+  selectedMc: number | null;
+  selectedTf: boolean | null;
+  numericInput: string;
+  submitted: boolean;
+  correct: boolean;
+}
+
+const EMPTY_ANSWER: QuestionAnswerState = {
+  selectedMc: null,
+  selectedTf: null,
+  numericInput: '',
+  submitted: false,
+  correct: false,
+};
+
+export const QuizRunner: React.FC<{
+  modules: ModuleData[];
+  progress: ProgressData;
+  preset: QuizStartPreset | null;
+  onClearPreset: () => void;
+  onRecordAnswer: (
+    moduleId: string,
+    question: QuizQuestion,
+    isCorrect: boolean,
+    userAnswerStr: string
+  ) => Promise<void>;
+  onFinishQuiz: (entry: {
+    quizId: string;
+    quizTitle: string;
+    moduleId: string;
+    score: number;
+    total: number;
+    durationSec: number;
+  }) => Promise<void>;
+  onFlag: (target: FlagTarget) => void;
+  discussIds: Set<string>;
+  onToggleDiscuss: (target: FlagTarget) => void;
+}> = ({
+  modules,
+  progress,
+  preset,
+  onClearPreset,
+  onRecordAnswer,
+  onFinishQuiz,
+  onFlag,
+  discussIds,
+  onToggleDiscuss,
+}) => {
+  const [selectedModule, setSelectedModule] = useState<string>('all');
+  const [session, setSession] = useState<ActiveQuizSession | null>(null);
+  const [qIdx, setQIdx] = useState(0);
+  const [finished, setFinished] = useState(false);
+  const [quizSaved, setQuizSaved] = useState(false);
+
+  // Antworten pro Frage-Index speichern, damit man jederzeit vor & zurück navigieren kann!
+  const [answers, setAnswers] = useState<Record<number, QuestionAnswerState>>({});
+  const [numericError, setNumericError] = useState<string>('');
+  const [expandedSummaryIdx, setExpandedSummaryIdx] = useState<number | null>(null);
+  const [copiedPrompt, setCopiedPrompt] = useState(false);
+
+  const problemItems = useMemo(
+    () => getProblemQuestions(modules, progress, selectedModule),
+    [modules, progress, selectedModule]
+  );
+
+  const startSession = (nextSession: ActiveQuizSession) => {
+    setSession(nextSession);
+    setQIdx(0);
+    setFinished(false);
+    setQuizSaved(false);
+    setAnswers({});
+    setNumericError('');
+    setExpandedSummaryIdx(null);
+  };
+
+  const launchStandardQuiz = (mod: ModuleData, quiz: Quiz) => {
+    const topicMap = new Map(mod.topics.map((t) => [t.id, t.title]));
+    startSession({
+      quizId: quiz.id,
+      title: quiz.title,
+      moduleId: mod.id,
+      startedAt: Date.now(),
+      entries: quiz.questions.map((q) => ({
+        moduleId: mod.id,
+        moduleTitle: mod.shortTitle || mod.title,
+        topicTitle: topicMap.get(q.topicId) || q.topicId,
+        question: q,
+      })),
+    });
+  };
+
+  const launchProblemsQuiz = (filterModId?: string) => {
+    const items = getProblemQuestions(modules, progress, filterModId);
+    if (items.length === 0) return;
+    startSession({
+      quizId: 'problem-training',
+      title: 'Gezieltes Problemfragen-Training',
+      moduleId: filterModId && filterModId !== 'all' ? filterModId : items[0].moduleId,
+      startedAt: Date.now(),
+      entries: items.map((it) => ({
+        moduleId: it.moduleId,
+        moduleTitle: it.moduleTitle,
+        topicTitle: it.topicTitle,
+        question: it.question,
+      })),
+    });
+  };
+
+  useEffect(() => {
+    if (!preset) return;
+    if (preset.mode === 'problems') {
+      if (preset.moduleId) setSelectedModule(preset.moduleId);
+      launchProblemsQuiz(preset.moduleId);
+    } else if (preset.mode === 'quiz' && preset.quizId) {
+      for (const mod of modules) {
+        const qz = mod.quizzes.find((q) => q.id === preset.quizId);
+        if (qz) {
+          launchStandardQuiz(mod, qz);
+          break;
+        }
+      }
+    }
+    onClearPreset();
+  });
+
+  // Aktive Sitzung
+  if (session) {
+    // 1) Abschluss-Auswertung (mit Aufklappen, Zurückspringen & Besprechen-Button pro Frage!)
+    if (finished) {
+      const score = session.entries.filter((_, idx) => answers[idx]?.correct).length;
+      const pct = Math.round((score / session.entries.length) * 100);
+      const wrongEntries = session.entries.filter((_, idx) => !answers[idx]?.correct);
+
+      return (
+        <div className="mx-auto max-w-3xl rounded-2xl border border-slate-800 bg-slate-900/90 p-6 sm:p-8 shadow-xl">
+          <div className="text-center">
+            <div
+              className={`mx-auto mb-3 flex h-16 w-16 items-center justify-center rounded-2xl text-2xl font-bold ${
+                pct >= 75
+                  ? 'bg-emerald-500/15 text-emerald-400'
+                  : pct >= 50
+                  ? 'bg-amber-500/15 text-amber-400'
+                  : 'bg-rose-500/15 text-rose-400'
+              }`}
+            >
+              {pct}%
+            </div>
+            <h2 className="text-2xl font-bold text-white">{session.title} abgeschlossen</h2>
+            <p className="mt-1 text-sm text-slate-400">
+              Du hast <strong className="text-white">{score}</strong> von{' '}
+              <strong className="text-white">{session.entries.length}</strong> Fragen richtig gelöst.
+              Klicke auf eine Frage, um sie nochmal anzuschauen oder für den Chat vorzumerken.
+            </p>
+          </div>
+
+          <div className="mt-6 space-y-2.5">
+            {session.entries.map((entry, idx) => {
+              const ans = answers[idx];
+              const correct = Boolean(ans?.correct);
+              const q = entry.question;
+              const isExpanded = expandedSummaryIdx === idx;
+              const isMarked = discussIds.has(q.id);
+
+              return (
+                <div
+                  key={q.id + idx}
+                  className="rounded-xl border border-slate-800 bg-slate-950/60 overflow-hidden"
+                >
+                  <div className="flex items-center justify-between gap-2 px-4 py-3 text-sm">
+                    <button
+                      type="button"
+                      onClick={() => setExpandedSummaryIdx(isExpanded ? null : idx)}
+                      className="flex min-w-0 flex-1 items-center gap-3 text-left"
+                    >
+                      {correct ? (
+                        <CheckCircle2 className="h-5 w-5 shrink-0 text-emerald-400" />
+                      ) : (
+                        <XCircle className="h-5 w-5 shrink-0 text-rose-400" />
+                      )}
+                      <div className="min-w-0 flex-1 truncate text-slate-200">
+                        <span className="mr-2 text-xs text-slate-400">#{idx + 1} [{entry.topicTitle}]</span>
+                        {q.question.replace(/\$+/g, '')}
+                      </div>
+                      {isExpanded ? (
+                        <ChevronUp className="h-4 w-4 shrink-0 text-slate-400" />
+                      ) : (
+                        <ChevronDown className="h-4 w-4 shrink-0 text-slate-400" />
+                      )}
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onToggleDiscuss({
+                          itemType: 'question',
+                          itemId: q.id,
+                          itemPreview: q.question.slice(0, 120),
+                          moduleId: entry.moduleId,
+                          topicId: q.topicId,
+                        })
+                      }
+                      className={`inline-flex shrink-0 items-center gap-1 rounded-lg border px-2.5 py-1 text-xs ${
+                        isMarked
+                          ? 'border-sky-500/60 bg-sky-500/15 text-sky-300'
+                          : 'border-slate-800 bg-slate-900 text-slate-400 hover:border-sky-500/40 hover:text-sky-300'
+                      }`}
+                    >
+                      <Bookmark className={`h-3.5 w-3.5 ${isMarked ? 'fill-current' : ''}`} />
+                      {isMarked ? 'Vorgemerkt' : 'Besprechen'}
+                    </button>
+                  </div>
+
+                  {isExpanded && (
+                    <div className="border-t border-slate-800/80 bg-slate-900/40 px-4 py-3.5 text-sm space-y-2.5">
+                      <div className="text-slate-100">
+                        <RichText content={q.question} />
+                      </div>
+                      {q.type === 'mc' && (
+                        <div className="rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 text-xs text-emerald-200">
+                          <span className="font-semibold">Richtige Antwort: </span>
+                          <RichText content={q.options[q.correctIndex]} className="inline" />
+                        </div>
+                      )}
+                      {q.type === 'tf' && (
+                        <div className="rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 text-xs text-emerald-200">
+                          <span className="font-semibold">Richtige Antwort: </span>
+                          {q.correctBoolean ? 'Wahr' : 'Falsch'}
+                        </div>
+                      )}
+                      <div className="text-xs text-slate-300">
+                        <RichText content={q.explanation} />
+                      </div>
+                      <div className="flex items-center justify-between pt-1 text-[11px] text-slate-500">
+                        <span>Quelle: {q.source}</span>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setFinished(false);
+                            setQIdx(idx);
+                          }}
+                          className="text-indigo-400 hover:underline"
+                        >
+                          Frage in Vollansicht öffnen →
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+
+          <div className="mt-6 flex flex-wrap justify-center gap-3">
+            <button
+              type="button"
+              onClick={() => {
+                setFinished(false);
+                setQIdx(session.entries.length - 1);
+              }}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-900 px-4 py-2.5 text-sm font-medium text-slate-200 hover:bg-slate-800"
+            >
+              <ArrowLeft className="h-4 w-4" />
+              Zurück zu den Fragen
+            </button>
+            <button
+              type="button"
+              onClick={() => setSession(null)}
+              className="rounded-xl border border-slate-700 bg-slate-800 px-5 py-2.5 text-sm font-medium text-white hover:bg-slate-700"
+            >
+              Quiz-Übersicht
+            </button>
+            {wrongEntries.length > 0 && (
+              <button
+                type="button"
+                onClick={() =>
+                  startSession({
+                    ...session,
+                    title: `${session.title} (Fehler-Wiederholung)`,
+                    startedAt: Date.now(),
+                    entries: wrongEntries,
+                  })
+                }
+                className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-5 py-2.5 text-sm font-semibold text-white hover:bg-indigo-500"
+              >
+                <RotateCcw className="h-4 w-4" />
+                Falsche Fragen wiederholen ({wrongEntries.length})
+              </button>
+            )}
+          </div>
+        </div>
+      );
+    }
+
+    // 2) Einzelne Frage
+    const active = session.entries[qIdx];
+    const q = active.question;
+    const currentAns = answers[qIdx] ?? EMPTY_ANSWER;
+
+    const patchAnswer = (patch: Partial<QuestionAnswerState>) => {
+      setAnswers((prev) => ({
+        ...prev,
+        [qIdx]: { ...(prev[qIdx] ?? EMPTY_ANSWER), ...patch },
+      }));
+    };
+
+    const handleCheckAnswer = async (e?: React.FormEvent) => {
+      if (e) e.preventDefault();
+      if (currentAns.submitted) return;
+
+      let isCorrect = false;
+      let userAns = '';
+
+      if (q.type === 'mc') {
+        if (currentAns.selectedMc === null) return;
+        isCorrect = currentAns.selectedMc === q.correctIndex;
+        userAns = String(currentAns.selectedMc);
+      } else if (q.type === 'tf') {
+        if (currentAns.selectedTf === null) return;
+        isCorrect = currentAns.selectedTf === q.correctBoolean;
+        userAns = String(currentAns.selectedTf);
+      } else if (q.type === 'numeric') {
+        const res = checkNumericAnswer(currentAns.numericInput, q.correctAnswer, q.tolerance);
+        if (!res.valid) {
+          setNumericError('Bitte gib eine gültige Zahl ein (z. B. 6 oder 1591,5).');
+          return;
+        }
+        setNumericError('');
+        isCorrect = res.isCorrect;
+        userAns = currentAns.numericInput.trim();
+      }
+
+      patchAnswer({ submitted: true, correct: isCorrect });
+      await onRecordAnswer(active.moduleId, q, isCorrect, userAns);
+    };
+
+    const handleNext = async () => {
+      const isLast = qIdx + 1 >= session.entries.length;
+      if (isLast) {
+        if (!quizSaved) {
+          const score = session.entries.filter((_, idx) => answers[idx]?.correct).length;
+          const durationSec = Math.max(1, Math.round((Date.now() - session.startedAt) / 1000));
+          await onFinishQuiz({
+            quizId: session.quizId,
+            quizTitle: session.title,
+            moduleId: session.moduleId,
+            score,
+            total: session.entries.length,
+            durationSec,
+          });
+          setQuizSaved(true);
+        }
+        setFinished(true);
+        return;
+      }
+      setNumericError('');
+      setQIdx((i) => i + 1);
+    };
+
+    const handlePrev = () => {
+      if (qIdx > 0) {
+        setNumericError('');
+        setQIdx((i) => i - 1);
+      }
+    };
+
+    // Höchster erreichbarer Index: alle bereits beantworteten + nächste offene Frage
+    const highestUnlockedIdx = (() => {
+      let maxIdx = 0;
+      for (let i = 0; i < session.entries.length; i++) {
+        if (answers[i]?.submitted) maxIdx = Math.min(session.entries.length - 1, i + 1);
+      }
+      return Math.max(maxIdx, qIdx);
+    })();
+
+    return (
+      <div className="mx-auto max-w-3xl space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-400">
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setSession(null)}
+              className="rounded-lg border border-slate-800 bg-slate-900 px-2.5 py-1 text-slate-300 hover:bg-slate-800"
+            >
+              ← Übersicht
+            </button>
+            <span className="rounded-lg bg-indigo-500/15 px-2.5 py-1 font-medium text-indigo-300">
+              {active.moduleTitle}
+            </span>
+            <span className="rounded-lg bg-slate-800 px-2.5 py-1 text-slate-300">
+              {active.topicTitle}
+            </span>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <span>
+              Frage <strong className="text-white">{qIdx + 1}</strong> / {session.entries.length}
+            </span>
+            <button
+              type="button"
+              onClick={() =>
+                onToggleDiscuss({
+                  itemType: 'question',
+                  itemId: q.id,
+                  itemPreview: q.question.slice(0, 120),
+                  moduleId: active.moduleId,
+                  topicId: q.topicId,
+                })
+              }
+              className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 ${
+                discussIds.has(q.id)
+                  ? 'border-sky-500/60 bg-sky-500/15 text-sky-300'
+                  : 'border-slate-800 bg-slate-900 text-slate-400 hover:border-sky-500/40 hover:text-sky-300'
+              }`}
+            >
+              <Bookmark className={`h-3.5 w-3.5 ${discussIds.has(q.id) ? 'fill-current' : ''}`} />
+              {discussIds.has(q.id) ? 'Vorgemerkt' : 'Besprechen'}
+            </button>
+            <button
+              type="button"
+              onClick={() =>
+                onFlag({
+                  itemType: 'question',
+                  itemId: q.id,
+                  itemPreview: q.question.slice(0, 120),
+                  moduleId: active.moduleId,
+                  topicId: q.topicId,
+                })
+              }
+              className="inline-flex items-center gap-1 rounded-lg border border-slate-800 bg-slate-900 px-2.5 py-1 text-slate-400 hover:border-rose-500/40 hover:text-rose-300"
+            >
+              <Flag className="h-3.5 w-3.5" />
+              Fehler
+            </button>
+          </div>
+        </div>
+
+        {/* Interaktive Fragen-Navigationsleiste zum direkten Zurückspringen */}
+        <div className="flex flex-wrap items-center gap-1.5">
+          {session.entries.map((entry, idx) => {
+            const ans = answers[idx];
+            const isCurrent = idx === qIdx;
+            const canJump = idx <= highestUnlockedIdx;
+            const isDiscussed = discussIds.has(entry.question.id);
+            let pillStyle = 'border-slate-800 bg-slate-900/60 text-slate-500';
+            if (ans?.submitted) {
+              pillStyle = ans.correct
+                ? 'border-emerald-500/50 bg-emerald-500/15 text-emerald-300'
+                : 'border-rose-500/50 bg-rose-500/15 text-rose-300';
+            } else if (canJump) {
+              pillStyle = 'border-slate-700 bg-slate-900 text-slate-300 hover:border-indigo-400';
+            }
+            return (
+              <button
+                key={entry.question.id + idx}
+                type="button"
+                disabled={!canJump}
+                onClick={() => {
+                  setNumericError('');
+                  setQIdx(idx);
+                }}
+                title={`Frage ${idx + 1}${isDiscussed ? ' (Zum Besprechen vorgemerkt)' : ''}`}
+                className={`relative flex h-7 min-w-[28px] items-center justify-center rounded-lg border px-2 text-xs font-semibold transition ${pillStyle} ${
+                  isCurrent ? 'ring-2 ring-indigo-400 ring-offset-1 ring-offset-slate-950' : ''
+                } disabled:cursor-not-allowed disabled:opacity-40`}
+              >
+                {idx + 1}
+                {isDiscussed && (
+                  <span className="absolute -right-1 -top-1 h-2 w-2 rounded-full bg-sky-400" />
+                )}
+              </button>
+            );
+          })}
+        </div>
+
+        <div className="rounded-2xl border border-slate-800 bg-slate-900/90 p-5 sm:p-8 shadow-xl">
+          <div className="mb-4 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-400">
+            <span className="inline-flex items-center gap-1.5">
+              <BookOpen className="h-3.5 w-3.5 text-indigo-400" />
+              Quelle: <span className="text-slate-200">{q.source}</span>
+            </span>
+            <div className="flex items-center gap-2">
+              <span className="rounded-full bg-slate-800 px-2.5 py-0.5 text-[11px] text-slate-300">
+                {q.type === 'tf' ? 'Wahr / Falsch' : 'Multiple Choice'}
+              </span>
+              <span
+                className={`rounded-full px-2.5 py-0.5 text-[11px] font-medium ${
+                  q.difficulty === 'hard'
+                    ? 'bg-rose-500/15 text-rose-300'
+                    : q.difficulty === 'medium'
+                    ? 'bg-amber-500/15 text-amber-300'
+                    : 'bg-emerald-500/15 text-emerald-300'
+                }`}
+              >
+                {q.difficulty === 'hard' ? 'Schwer' : q.difficulty === 'medium' ? 'Mittel' : 'Basis'}
+              </span>
+            </div>
+          </div>
+
+          <div className="text-base sm:text-lg text-slate-100">
+            <RichText content={q.question} />
+            <AssetImage moduleId={active.moduleId} imagePath={q.image} />
+          </div>
+
+          {/* Antwort-Eingabe nach Fragetyp */}
+          <div className="mt-6">
+            {q.type === 'mc' && (
+              <div className="space-y-2.5">
+                {q.options.map((opt, idx) => {
+                  const isSelected = currentAns.selectedMc === idx;
+                  const isRightOption = idx === q.correctIndex;
+                  let style =
+                    'border-slate-800 bg-slate-950/70 hover:border-slate-600 text-slate-200';
+                  if (!currentAns.submitted && isSelected) {
+                    style = 'border-indigo-500 bg-indigo-500/15 text-white';
+                  } else if (currentAns.submitted) {
+                    if (isRightOption) {
+                      style = 'border-emerald-500/70 bg-emerald-500/15 text-emerald-100';
+                    } else if (isSelected && !isRightOption) {
+                      style = 'border-rose-500/70 bg-rose-500/15 text-rose-100';
+                    } else {
+                      style = 'border-slate-800/60 bg-slate-950/40 text-slate-400 opacity-70';
+                    }
+                  }
+
+                  return (
+                    <button
+                      key={idx}
+                      type="button"
+                      disabled={currentAns.submitted}
+                      onClick={() => patchAnswer({ selectedMc: idx })}
+                      className={`flex min-h-[52px] w-full items-start gap-3 rounded-xl border p-3.5 text-left transition ${style}`}
+                    >
+                      <span className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-lg border border-current/30 text-xs font-semibold">
+                        {String.fromCharCode(65 + idx)}
+                      </span>
+                      <div className="min-w-0 flex-1 text-sm sm:text-base">
+                        <RichText content={opt} />
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+
+            {q.type === 'tf' && (
+              <div className="grid grid-cols-2 gap-3">
+                {[
+                  { val: true, label: 'Wahr' },
+                  { val: false, label: 'Falsch' },
+                ].map(({ val, label }) => {
+                  const isSelected = currentAns.selectedTf === val;
+                  const isRight = q.correctBoolean === val;
+                  let style =
+                    'border-slate-800 bg-slate-950/70 hover:border-slate-600 text-slate-200';
+                  if (!currentAns.submitted && isSelected) {
+                    style = 'border-indigo-500 bg-indigo-500/15 text-white';
+                  } else if (currentAns.submitted) {
+                    if (isRight) style = 'border-emerald-500/70 bg-emerald-500/15 text-emerald-100';
+                    else if (isSelected) style = 'border-rose-500/70 bg-rose-500/15 text-rose-100';
+                    else style = 'border-slate-800/60 bg-slate-950/40 text-slate-500';
+                  }
+                  return (
+                    <button
+                      key={label}
+                      type="button"
+                      disabled={currentAns.submitted}
+                      onClick={() => patchAnswer({ selectedTf: val })}
+                      className={`min-h-[56px] rounded-xl border py-4 text-center text-base font-semibold transition ${style}`}
+                    >
+                      {label}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+
+            {q.type === 'numeric' && (
+              <form onSubmit={handleCheckAnswer} className="space-y-2">
+                <div className="flex items-center gap-2.5">
+                  <input
+                    type="text"
+                    inputMode="decimal"
+                    disabled={currentAns.submitted}
+                    value={currentAns.numericInput}
+                    onChange={(e) => patchAnswer({ numericInput: e.target.value })}
+                    placeholder="Ergebnis eingeben"
+                    className="w-full max-w-xs rounded-xl border border-slate-700 bg-slate-950 px-4 py-3 font-mono text-base text-white placeholder-slate-500 focus:border-indigo-500 focus:outline-none disabled:opacity-70"
+                  />
+                  {q.unit && (
+                    <span className="rounded-xl border border-slate-800 bg-slate-950 px-3.5 py-3 font-mono text-sm text-indigo-300">
+                      {q.unit}
+                    </span>
+                  )}
+                </div>
+                {numericError && <p className="text-xs text-rose-400">{numericError}</p>}
+              </form>
+            )}
+          </div>
+
+          {/* Feedback & Musterlösung */}
+          {currentAns.submitted && (
+            <div
+              className={`mt-6 rounded-xl border p-4 ${
+                currentAns.correct
+                  ? 'border-emerald-500/40 bg-emerald-500/10'
+                  : 'border-rose-500/40 bg-rose-500/10'
+              }`}
+            >
+              <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2 font-semibold">
+                  {currentAns.correct ? (
+                    <>
+                      <CheckCircle2 className="h-5 w-5 text-emerald-400" />
+                      <span className="text-emerald-300">Richtig gelöst!</span>
+                    </>
+                  ) : (
+                    <>
+                      <XCircle className="h-5 w-5 text-rose-400" />
+                      <span className="text-rose-300">Nicht ganz richtig</span>
+                    </>
+                  )}
+                </div>
+                <button
+                  type="button"
+                  onClick={() =>
+                    onToggleDiscuss({
+                      itemType: 'question',
+                      itemId: q.id,
+                      itemPreview: q.question.slice(0, 120),
+                      moduleId: active.moduleId,
+                      topicId: q.topicId,
+                    })
+                  }
+                  className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-xs font-medium ${
+                    discussIds.has(q.id)
+                      ? 'border-sky-500/60 bg-sky-500/20 text-sky-200'
+                      : 'border-slate-700 bg-slate-900/80 text-slate-300 hover:border-sky-500/50 hover:text-sky-300'
+                  }`}
+                >
+                  <Bookmark className={`h-3.5 w-3.5 ${discussIds.has(q.id) ? 'fill-current' : ''}`} />
+                  {discussIds.has(q.id) ? 'Zum Besprechen vorgemerkt' : 'Noch unklar → Besprechen'}
+                </button>
+              </div>
+              <div className="text-sm text-slate-200">
+                <RichText content={q.explanation} />
+              </div>
+            </div>
+          )}
+
+          {/* Navigationsleiste unten: Zurück + Prüfen / Weiter */}
+          <div className="mt-6 flex flex-wrap items-center justify-between gap-3">
+            <button
+              type="button"
+              onClick={handlePrev}
+              disabled={qIdx === 0}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-900 px-4 py-3 text-sm font-medium text-slate-200 transition hover:bg-slate-800 disabled:opacity-35"
+            >
+              <ArrowLeft className="h-4 w-4" />
+              Zurück
+            </button>
+
+            <div className="flex items-center gap-2">
+              {quizSaved && (
+                <button
+                  type="button"
+                  onClick={() => setFinished(true)}
+                  className="rounded-xl border border-slate-700 bg-slate-800 px-4 py-3 text-xs font-semibold text-slate-200 hover:bg-slate-700"
+                >
+                  Zur Auswertung
+                </button>
+              )}
+
+              {!currentAns.submitted ? (
+                <button
+                  type="button"
+                  onClick={() => handleCheckAnswer()}
+                  disabled={
+                    (q.type === 'mc' && currentAns.selectedMc === null) ||
+                    (q.type === 'tf' && currentAns.selectedTf === null) ||
+                    (q.type === 'numeric' && !currentAns.numericInput.trim())
+                  }
+                  className="rounded-xl bg-indigo-600 px-6 py-3 text-sm font-semibold text-white shadow-lg shadow-indigo-600/20 transition hover:bg-indigo-500 disabled:opacity-40"
+                >
+                  Antwort prüfen
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={handleNext}
+                  className="inline-flex items-center gap-2 rounded-xl bg-indigo-600 px-6 py-3 text-sm font-semibold text-white shadow-lg shadow-indigo-600/20 transition hover:bg-indigo-500"
+                >
+                  {qIdx + 1 >= session.entries.length ? 'Auswertung anzeigen' : 'Nächste Frage'}
+                  <ArrowRight className="h-4 w-4" />
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  // Quiz-Übersicht
+  const filteredModules =
+    selectedModule === 'all' ? modules : modules.filter((m) => m.id === selectedModule);
+
+  const copyNewQuizPrompt = () => {
+    const modName =
+      selectedModule === 'all'
+        ? 'Elektrotechnik 1'
+        : modules.find((m) => m.id === selectedModule)?.title || selectedModule;
+    navigator.clipboard.writeText(
+      `Erstelle ein neues Bahn-Quiz (8 Fragen zu Formeln/Einheiten oder Verständnis, nur MC/Wahr-Falsch, im Kopf lösbar) für ${modName}`
+    );
+    setCopiedPrompt(true);
+    setTimeout(() => setCopiedPrompt(false), 2000);
+  };
+
+  return (
+    <div className="space-y-6">
+      <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-slate-800 bg-slate-900/80 p-6">
+        <div>
+          <h2 className="flex items-center gap-2 text-xl font-bold text-white">
+            <Smartphone className="h-5 w-5 text-indigo-400" /> Bahn-Quiz (Handy-Modus · Formeln & Einheiten)
+          </h2>
+          <p className="mt-1 text-sm text-slate-400">
+            Nur Antippen – alles im Kopf lösbar, inkl. schneller Formel- & Einheitenabfragen. Du kannst jederzeit
+            zurückspringen und unklare Fragen mit „Besprechen“ vormerken.
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-3">
+          <select
+            value={selectedModule}
+            onChange={(e) => setSelectedModule(e.target.value)}
+            className="rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2 text-sm text-white focus:border-indigo-500 focus:outline-none"
+          >
+            <option value="all">Alle Fächer</option>
+            {modules.map((m) => (
+              <option key={m.id} value={m.id}>
+                {m.title}
+              </option>
+            ))}
+          </select>
+
+          <button
+            type="button"
+            onClick={copyNewQuizPrompt}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-indigo-500/40 bg-indigo-500/10 px-3.5 py-2 text-xs font-medium text-indigo-300 hover:bg-indigo-500/20"
+          >
+            {copiedPrompt ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
+            {copiedPrompt ? 'Chat-Befehl kopiert!' : 'Neues Quiz im Chat anfordern'}
+          </button>
+        </div>
+      </div>
+
+      {/* Spezial-Banner: Problemfragen-Training */}
+      {problemItems.length > 0 && (
+        <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-amber-500/30 bg-amber-500/10 p-5">
+          <div className="flex items-center gap-3.5">
+            <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-amber-500/20 text-amber-300">
+              <AlertTriangle className="h-5 w-5" />
+            </div>
+            <div>
+              <h3 className="font-semibold text-white">
+                {problemItems.length} offene Problemfragen zum Nachüben
+              </h3>
+              <p className="text-xs text-amber-200/80">
+                Fragen, bei denen du zuletzt Fehler hattest – verschwinden automatisch, sobald sie 2× hintereinander sitzen.
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => launchProblemsQuiz(selectedModule)}
+            className="inline-flex items-center gap-1.5 rounded-xl bg-amber-500 px-4 py-2.5 text-xs font-semibold text-slate-950 hover:bg-amber-400"
+          >
+            <Play className="h-3.5 w-3.5 fill-current" />
+            Problemfragen jetzt trainieren
+          </button>
+        </div>
+      )}
+
+      {/* Liste aller Quizze nach Fach */}
+      <div className="space-y-6">
+        {filteredModules.map((mod) => (
+          <div key={mod.id} className="space-y-3">
+            <div className="flex items-center justify-between">
+              <h3 className="text-base font-semibold text-white">{mod.title}</h3>
+              <span className="text-xs text-slate-400">{mod.quizzes.length} Quiz(ze)</span>
+            </div>
+
+            <div className="grid gap-4 md:grid-cols-2">
+              {mod.quizzes.map((qz) => {
+                const attempts = progress.quizHistory.filter((h) => h.quizId === qz.id);
+                const latest = attempts[attempts.length - 1];
+
+                return (
+                  <div
+                    key={qz.id}
+                    className="flex flex-col justify-between rounded-2xl border border-slate-800 bg-slate-900/80 p-5 transition hover:border-slate-700"
+                  >
+                    <div>
+                      <div className="flex items-start justify-between gap-2">
+                        <h4 className="font-semibold text-white">{qz.title}</h4>
+                        {qz.estimatedMinutes && (
+                          <span className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-slate-800 px-2 py-0.5 text-xs text-slate-300">
+                            <Clock className="h-3 w-3" />
+                            ~{qz.estimatedMinutes} min
+                          </span>
+                        )}
+                      </div>
+                      {qz.description && (
+                        <p className="mt-1.5 text-xs text-slate-400">{qz.description}</p>
+                      )}
+                    </div>
+
+                    <div className="mt-5 flex items-center justify-between border-t border-slate-800/80 pt-3.5">
+                      <div className="text-xs text-slate-400">
+                        <strong className="text-slate-200">{qz.questions.length}</strong> Fragen
+                        {latest && (
+                          <span className="ml-2 text-emerald-400">
+                            · Letzter Lauf: {latest.score}/{latest.total}
+                          </span>
+                        )}
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => launchStandardQuiz(mod, qz)}
+                        className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-4 py-2 text-xs font-semibold text-white hover:bg-indigo-500"
+                      >
+                        <Play className="h-3.5 w-3.5 fill-current" />
+                        Quiz starten
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+};
