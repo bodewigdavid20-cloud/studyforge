@@ -28,6 +28,9 @@ description: >-
      - **Ideal:** Einheiten- und Vorsatz-Abfragen, Formel-Erkennung, Vorzeichen-/Grenzfall-Checks, Konzeptverständnis, kurze Python-Snippets (5–8 Zeilen) sowie glatte 1-Schritt-Kopfrechnungen.
      - **Verboten im Quiz:** Mehrschrittige Gleichungssysteme, Fallunterscheidungen oder krumme Dezimalrechnungen (gehören in `exercises.json`!).
    - Variiere `correctIndex` bei `"mc"`-Fragen (nicht immer `0`!) und formuliere plausible Distraktoren aus typischen Denkfehlern.
+   - **Gedankenfehler-Erklärung (Pflicht bei neuen Quizzen):**
+     - Hinterlege bei `"mc"`-Fragen `optionExplanations` (Array gleicher Länge wie `options`), das für jede falsche Antwortoption kurz und präzise erklärt, **welcher konkrete Gedankenfehler** hinter dieser Auswahl steckt (beim richtigen Index einfach `""`).
+     - Hinterlege bei `"tf"`-Fragen `wrongExplanation`, das den typischen Denkfehler bei falscher Wahl erklärt.
    - Hinterlege bei jeder Frage eine prägnante `explanation` und `source`.
 
 3. **Speichern & Validieren:**

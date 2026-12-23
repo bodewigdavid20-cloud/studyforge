@@ -260,11 +260,13 @@ export const MobileSyncModal: React.FC<{
                   }}
                   className="w-full rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 font-mono text-xs text-emerald-300 focus:border-indigo-500 focus:outline-none"
                 >
-                  {syncInfo.lanIps.map((ip) => (
-                    <option key={ip} value={ip}>
-                      {ip}:{port}
-                    </option>
-                  ))}
+                  {(syncInfo.lanInterfaces ?? syncInfo.lanIps.map((ip) => ({ name: 'LAN', ip }))).map(
+                    (iface) => (
+                      <option key={iface.ip} value={iface.ip}>
+                        {iface.name}: {iface.ip}:{port}
+                      </option>
+                    )
+                  )}
                 </select>
               ) : (
                 <input

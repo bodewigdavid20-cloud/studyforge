@@ -28,6 +28,9 @@ export function createEmptyDelta(): MobileSyncDelta {
     guideStates: {},
     discussAdds: [],
     discussRemovedItemIds: [],
+    reviewAdds: [],
+    reviewRemovedItemIds: [],
+    uxNoteAdds: [],
     flagAdds: [],
   };
 }
@@ -39,6 +42,9 @@ export function countPendingChanges(delta: MobileSyncDelta): number {
     Object.keys(delta.guideStates).length +
     delta.discussAdds.length +
     delta.discussRemovedItemIds.length +
+    (delta.reviewAdds?.length ?? 0) +
+    (delta.reviewRemovedItemIds?.length ?? 0) +
+    (delta.uxNoteAdds?.length ?? 0) +
     delta.flagAdds.length
   );
 }
@@ -100,6 +106,8 @@ export function createRecordFromBundle(
       modules: bundle.modules,
       progress: bundle.progress,
       discuss: bundle.discuss ?? { items: [] },
+      review: bundle.review ?? { items: [] },
+      uxNotes: prev?.workspace.uxNotes ?? { notes: [] },
       flags: bundle.flags ?? { flags: [] },
       analysis: null,
     },

@@ -4,6 +4,7 @@ import {
   Clock,
   Sparkles,
   Bookmark,
+  RotateCcw,
   Flag,
   CheckCircle2,
   ArrowLeft,
@@ -32,6 +33,8 @@ export const GuideView: React.FC<{
   onClearPreset: () => void;
   discussIds: Set<string>;
   onToggleDiscuss: (target: FlagTarget) => void;
+  reviewIds: Set<string>;
+  onToggleReview: (target: FlagTarget) => void;
   onToggleUnderstood: (guideId: string) => Promise<void>;
   onFlag: (target: FlagTarget) => void;
 }> = ({
@@ -41,6 +44,8 @@ export const GuideView: React.FC<{
   onClearPreset,
   discussIds,
   onToggleDiscuss,
+  reviewIds,
+  onToggleReview,
   onToggleUnderstood,
   onFlag,
 }) => {
@@ -136,6 +141,19 @@ export const GuideView: React.FC<{
             >
               <CheckCircle2 className="h-3.5 w-3.5" />
               {isUnderstood ? 'Verstanden ✓' : 'Als verstanden markieren'}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => onToggleReview(target)}
+              className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 font-medium transition ${
+                reviewIds.has(guide.id)
+                  ? 'border-violet-500/60 bg-violet-500/15 text-violet-300'
+                  : 'border-slate-800 bg-slate-900 text-slate-300 hover:border-violet-500/40 hover:text-violet-300'
+              }`}
+            >
+              <RotateCcw className="h-3.5 w-3.5" />
+              {reviewIds.has(guide.id) ? 'Wiederholen ✓' : 'Wiederholen'}
             </button>
 
             <button

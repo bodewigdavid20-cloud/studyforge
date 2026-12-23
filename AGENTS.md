@@ -43,7 +43,11 @@ Erstelle keine klassischen Lernkarten mehr für simple Einheiten-/Formel-Abfrage
   - `quizzes.json` (Handy-/Bahn-Quizze inkl. Formel- & Einheiten-Checks: nur `mc` & `tf`)
   - `exercises.json` (Übungsblatt- & klausurnahe Aufgaben mit Teilaufgaben `subtasks[]`)
   - `assets/` (SVG-Schaltpläne, Diagramme oder aus dem Vault kopierte Bilder)
-- `data/`: Laufzeitdaten der App (`progress.json`, `flags.json` = Fehlermeldungen, `discuss.json` = per „Besprechen“ vorgemerkte Fragen/Übungen/Erklärseiten → Skill `discuss-questions`, `analysis.json`, `submissions/`).
+- `data/`: Laufzeitdaten der App (`progress.json`, `flags.json` = Fehlermeldungen, `discuss.json` = per „Besprechen“ vorgemerkte Fragen/Übungen/Erklärseiten → Skill `discuss-questions`, `review.json` = per „Wiederholen“ vorgemerkte Fragen/Übungen/Erklärseiten, `ux-notes.json` = vom Nutzer notierte UX-Änderungswünsche, `analysis.json`, `submissions/`).
+
+## Verbindliche Regel für UX-Änderungswünsche (`data/ux-notes.json`)
+- Wenn der Nutzer eine **Lernstand-Analyse** anfordert (`analyze-progress`), setze **zuerst ausschließlich die Lernstand-Analyse** (und ggf. `flags.json`) um – **setze Einträge aus `data/ux-notes.json` NICHT automatisch direkt mit um!**
+- Prüfe am Ende der Lernstand-Analyse `data/ux-notes.json` auf offene Einträge (`resolved: false`) und **weise den Nutzer ausdrücklich darauf hin**, welche UX-Änderungswünsche noch notiert sind (mit Frage, ob sie als Nächstes umgesetzt werden sollen).
 - `SCHEMA.md`: Verbindliche JSON-Spezifikation für alle Dateien in `content/` und `data/`.
 - `app/`: Lokale React/Vite-Web-App.
 

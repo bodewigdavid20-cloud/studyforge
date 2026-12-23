@@ -23,7 +23,7 @@ import { AssetImage, RichText } from './RichText';
 import type { FlagTarget } from './FlagModal';
 
 export interface QuizStartPreset {
-  mode: 'quiz' | 'problems';
+  mode: 'quiz' | 'problems' | 'review';
   moduleId?: string;
   quizId?: string;
 }
@@ -59,6 +59,73 @@ const EMPTY_ANSWER: QuestionAnswerState = {
   correct: false,
 };
 
+const QUIZ_DRAFTS_KEY = 'studyforge_quiz_drafts_v1';
+const ACTIVE_QUIZ_ID_KEY = 'studyforge_active_quiz_id_v1';
+
+interface SavedQuizDraft {
+  session: ActiveQuizSession;
+  qIdx: number;
+  answers: Record<number, QuestionAnswerState>;
+  updatedAt: number;
+}
+
+function loadQuizDrafts(): Record<string, SavedQuizDraft> {
+  try {
+    const raw = localStorage.getItem(QUIZ_DRAFTS_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === 'object' ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+function saveQuizDrafts(drafts: Record<string, SavedQuizDraft>): void {
+  try {
+    localStorage.setItem(QUIZ_DRAFTS_KEY, JSON.stringify(drafts));
+  } catch {
+    // ignore storage quota errors
+  }
+}
+
+function getActiveQuizId(): string | null {
+  try {
+    return localStorage.getItem(ACTIVE_QUIZ_ID_KEY);
+  } catch {
+    return null;
+  }
+}
+
+function setActiveQuizId(quizId: string | null): void {
+  try {
+    if (quizId) localStorage.setItem(ACTIVE_QUIZ_ID_KEY, quizId);
+    else localStorage.removeItem(ACTIVE_QUIZ_ID_KEY);
+  } catch {
+    // ignore
+  }
+}
+
+function refreshSessionQuestions(
+  saved: ActiveQuizSession,
+  modules: ModuleData[]
+): ActiveQuizSession {
+  const byId = new Map<string, QuizQuestion>();
+  for (const mod of modules) {
+    for (const qz of mod.quizzes) {
+      for (const q of qz.questions) {
+        byId.set(q.id, q);
+      }
+    }
+  }
+  return {
+    ...saved,
+    entries: saved.entries.map((entry) => ({
+      ...entry,
+      question: byId.get(entry.question.id) ?? entry.question,
+    })),
+  };
+}
+
 export const QuizRunner: React.FC<{
   modules: ModuleData[];
   progress: ProgressData;
@@ -81,6 +148,8 @@ export const QuizRunner: React.FC<{
   onFlag: (target: FlagTarget) => void;
   discussIds: Set<string>;
   onToggleDiscuss: (target: FlagTarget) => void;
+  reviewIds: Set<string>;
+  onToggleReview: (target: FlagTarget) => void;
 }> = ({
   modules,
   progress,
@@ -91,23 +160,125 @@ export const QuizRunner: React.FC<{
   onFlag,
   discussIds,
   onToggleDiscuss,
+  reviewIds,
+  onToggleReview,
 }) => {
   const [selectedModule, setSelectedModule] = useState<string>('all');
-  const [session, setSession] = useState<ActiveQuizSession | null>(null);
-  const [qIdx, setQIdx] = useState(0);
+  const [drafts, setDrafts] = useState<Record<string, SavedQuizDraft>>(() => loadQuizDrafts());
+  const [session, setSession] = useState<ActiveQuizSession | null>(() => {
+    const activeId = getActiveQuizId();
+    if (!activeId) return null;
+    const saved = loadQuizDrafts()[activeId];
+    return saved ? refreshSessionQuestions(saved.session, modules) : null;
+  });
+  const [qIdx, setQIdx] = useState<number>(() => {
+    const activeId = getActiveQuizId();
+    if (!activeId) return 0;
+    const saved = loadQuizDrafts()[activeId];
+    return saved ? Math.min(saved.qIdx, Math.max(0, saved.session.entries.length - 1)) : 0;
+  });
   const [finished, setFinished] = useState(false);
   const [quizSaved, setQuizSaved] = useState(false);
 
   // Antworten pro Frage-Index speichern, damit man jederzeit vor & zurück navigieren kann!
-  const [answers, setAnswers] = useState<Record<number, QuestionAnswerState>>({});
+  const [answers, setAnswers] = useState<Record<number, QuestionAnswerState>>(() => {
+    const activeId = getActiveQuizId();
+    if (!activeId) return {};
+    const saved = loadQuizDrafts()[activeId];
+    return saved?.answers ?? {};
+  });
   const [numericError, setNumericError] = useState<string>('');
   const [expandedSummaryIdx, setExpandedSummaryIdx] = useState<number | null>(null);
   const [copiedPrompt, setCopiedPrompt] = useState(false);
+
+  // Laufenden Quiz-Stand automatisch in localStorage sichern
+  useEffect(() => {
+    if (!session) return;
+    if (finished) {
+      setActiveQuizId(null);
+      setDrafts((prev) => {
+        if (!prev[session.quizId]) return prev;
+        const next = { ...prev };
+        delete next[session.quizId];
+        saveQuizDrafts(next);
+        return next;
+      });
+      return;
+    }
+    setActiveQuizId(session.quizId);
+    setDrafts((prev) => {
+      const next: Record<string, SavedQuizDraft> = {
+        ...prev,
+        [session.quizId]: {
+          session,
+          qIdx,
+          answers,
+          updatedAt: Date.now(),
+        },
+      };
+      saveQuizDrafts(next);
+      return next;
+    });
+  }, [session, qIdx, answers, finished]);
+
+  const clearDraft = (quizId: string) => {
+    setDrafts((prev) => {
+      if (!prev[quizId]) return prev;
+      const next = { ...prev };
+      delete next[quizId];
+      saveQuizDrafts(next);
+      return next;
+    });
+    if (getActiveQuizId() === quizId) {
+      setActiveQuizId(null);
+    }
+  };
+
+  const leaveToOverview = () => {
+    setActiveQuizId(null);
+    setSession(null);
+  };
+
+  const resumeDraft = (quizId: string) => {
+    const saved = drafts[quizId];
+    if (!saved) return;
+    setSession(refreshSessionQuestions(saved.session, modules));
+    setQIdx(Math.min(saved.qIdx, Math.max(0, saved.session.entries.length - 1)));
+    setAnswers(saved.answers ?? {});
+    setFinished(false);
+    setQuizSaved(false);
+    setNumericError('');
+    setExpandedSummaryIdx(null);
+    setActiveQuizId(quizId);
+  };
 
   const problemItems = useMemo(
     () => getProblemQuestions(modules, progress, selectedModule),
     [modules, progress, selectedModule]
   );
+
+  const reviewEntries = useMemo(() => {
+    const list: ActiveQuestionEntry[] = [];
+    const seen = new Set<string>();
+    for (const mod of modules) {
+      if (selectedModule !== 'all' && mod.id !== selectedModule) continue;
+      const topicMap = new Map(mod.topics.map((t) => [t.id, t.title]));
+      for (const qz of mod.quizzes) {
+        for (const q of qz.questions) {
+          if (reviewIds.has(q.id) && !seen.has(q.id)) {
+            seen.add(q.id);
+            list.push({
+              moduleId: mod.id,
+              moduleTitle: mod.shortTitle || mod.title,
+              topicTitle: topicMap.get(q.topicId) || q.topicId,
+              question: q,
+            });
+          }
+        }
+      }
+    }
+    return list;
+  }, [modules, reviewIds, selectedModule]);
 
   const startSession = (nextSession: ActiveQuizSession) => {
     setSession(nextSession);
@@ -119,7 +290,14 @@ export const QuizRunner: React.FC<{
     setExpandedSummaryIdx(null);
   };
 
-  const launchStandardQuiz = (mod: ModuleData, quiz: Quiz) => {
+  const launchStandardQuiz = (mod: ModuleData, quiz: Quiz, forceRestart = false) => {
+    if (!forceRestart && drafts[quiz.id]) {
+      resumeDraft(quiz.id);
+      return;
+    }
+    if (forceRestart) {
+      clearDraft(quiz.id);
+    }
     const topicMap = new Map(mod.topics.map((t) => [t.id, t.title]));
     startSession({
       quizId: quiz.id,
@@ -152,11 +330,44 @@ export const QuizRunner: React.FC<{
     });
   };
 
+  const launchReviewQuiz = (filterModId?: string) => {
+    const list: ActiveQuestionEntry[] = [];
+    const seen = new Set<string>();
+    for (const mod of modules) {
+      if (filterModId && filterModId !== 'all' && mod.id !== filterModId) continue;
+      const topicMap = new Map(mod.topics.map((t) => [t.id, t.title]));
+      for (const qz of mod.quizzes) {
+        for (const q of qz.questions) {
+          if (reviewIds.has(q.id) && !seen.has(q.id)) {
+            seen.add(q.id);
+            list.push({
+              moduleId: mod.id,
+              moduleTitle: mod.shortTitle || mod.title,
+              topicTitle: topicMap.get(q.topicId) || q.topicId,
+              question: q,
+            });
+          }
+        }
+      }
+    }
+    if (list.length === 0) return;
+    startSession({
+      quizId: 'review-training',
+      title: 'Wiederholungs-Quiz (Vorgemerkt)',
+      moduleId: filterModId && filterModId !== 'all' ? filterModId : list[0].moduleId,
+      startedAt: Date.now(),
+      entries: list,
+    });
+  };
+
   useEffect(() => {
     if (!preset) return;
     if (preset.mode === 'problems') {
       if (preset.moduleId) setSelectedModule(preset.moduleId);
       launchProblemsQuiz(preset.moduleId);
+    } else if (preset.mode === 'review') {
+      if (preset.moduleId) setSelectedModule(preset.moduleId);
+      launchReviewQuiz(preset.moduleId);
     } else if (preset.mode === 'quiz' && preset.quizId) {
       for (const mod of modules) {
         const qz = mod.quizzes.find((q) => q.id === preset.quizId);
@@ -234,26 +445,48 @@ export const QuizRunner: React.FC<{
                       )}
                     </button>
 
-                    <button
-                      type="button"
-                      onClick={() =>
-                        onToggleDiscuss({
-                          itemType: 'question',
-                          itemId: q.id,
-                          itemPreview: q.question.slice(0, 120),
-                          moduleId: entry.moduleId,
-                          topicId: q.topicId,
-                        })
-                      }
-                      className={`inline-flex shrink-0 items-center gap-1 rounded-lg border px-2.5 py-1 text-xs ${
-                        isMarked
-                          ? 'border-sky-500/60 bg-sky-500/15 text-sky-300'
-                          : 'border-slate-800 bg-slate-900 text-slate-400 hover:border-sky-500/40 hover:text-sky-300'
-                      }`}
-                    >
-                      <Bookmark className={`h-3.5 w-3.5 ${isMarked ? 'fill-current' : ''}`} />
-                      {isMarked ? 'Vorgemerkt' : 'Besprechen'}
-                    </button>
+                    <div className="flex shrink-0 items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          onToggleReview({
+                            itemType: 'question',
+                            itemId: q.id,
+                            itemPreview: q.question.slice(0, 120),
+                            moduleId: entry.moduleId,
+                            topicId: q.topicId,
+                          })
+                        }
+                        className={`inline-flex shrink-0 items-center gap-1 rounded-lg border px-2 py-1 text-xs ${
+                          reviewIds.has(q.id)
+                            ? 'border-violet-500/60 bg-violet-500/15 text-violet-300'
+                            : 'border-slate-800 bg-slate-900 text-slate-400 hover:border-violet-500/40 hover:text-violet-300'
+                        }`}
+                      >
+                        <RotateCcw className="h-3.5 w-3.5" />
+                        {reviewIds.has(q.id) ? 'Wiederholen ✓' : 'Wiederholen'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          onToggleDiscuss({
+                            itemType: 'question',
+                            itemId: q.id,
+                            itemPreview: q.question.slice(0, 120),
+                            moduleId: entry.moduleId,
+                            topicId: q.topicId,
+                          })
+                        }
+                        className={`inline-flex shrink-0 items-center gap-1 rounded-lg border px-2.5 py-1 text-xs ${
+                          isMarked
+                            ? 'border-sky-500/60 bg-sky-500/15 text-sky-300'
+                            : 'border-slate-800 bg-slate-900 text-slate-400 hover:border-sky-500/40 hover:text-sky-300'
+                        }`}
+                      >
+                        <Bookmark className={`h-3.5 w-3.5 ${isMarked ? 'fill-current' : ''}`} />
+                        {isMarked ? 'Vorgemerkt' : 'Besprechen'}
+                      </button>
+                    </div>
                   </div>
 
                   {isExpanded && (
@@ -261,6 +494,22 @@ export const QuizRunner: React.FC<{
                       <div className="text-slate-100">
                         <RichText content={q.question} />
                       </div>
+                      {q.type === 'mc' &&
+                        ans &&
+                        !ans.correct &&
+                        ans.selectedMc !== null &&
+                        q.optionExplanations?.[ans.selectedMc] && (
+                          <div className="rounded-lg border border-rose-500/35 bg-rose-500/10 px-3 py-2 text-xs text-rose-200">
+                            <span className="font-semibold text-rose-300">Dein Gedankenfehler: </span>
+                            <RichText content={q.optionExplanations[ans.selectedMc]} className="inline" />
+                          </div>
+                        )}
+                      {q.type === 'tf' && ans && !ans.correct && q.wrongExplanation && (
+                        <div className="rounded-lg border border-rose-500/35 bg-rose-500/10 px-3 py-2 text-xs text-rose-200">
+                          <span className="font-semibold text-rose-300">Dein Gedankenfehler: </span>
+                          <RichText content={q.wrongExplanation} className="inline" />
+                        </div>
+                      )}
                       {q.type === 'mc' && (
                         <div className="rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 text-xs text-emerald-200">
                           <span className="font-semibold">Richtige Antwort: </span>
@@ -310,7 +559,7 @@ export const QuizRunner: React.FC<{
             </button>
             <button
               type="button"
-              onClick={() => setSession(null)}
+              onClick={leaveToOverview}
               className="rounded-xl border border-slate-700 bg-slate-800 px-5 py-2.5 text-sm font-medium text-white hover:bg-slate-700"
             >
               Quiz-Übersicht
@@ -424,7 +673,7 @@ export const QuizRunner: React.FC<{
           <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
-              onClick={() => setSession(null)}
+              onClick={leaveToOverview}
               className="rounded-lg border border-slate-800 bg-slate-900 px-2.5 py-1 text-slate-300 hover:bg-slate-800"
             >
               ← Übersicht
@@ -441,6 +690,26 @@ export const QuizRunner: React.FC<{
             <span>
               Frage <strong className="text-white">{qIdx + 1}</strong> / {session.entries.length}
             </span>
+            <button
+              type="button"
+              onClick={() =>
+                onToggleReview({
+                  itemType: 'question',
+                  itemId: q.id,
+                  itemPreview: q.question.slice(0, 120),
+                  moduleId: active.moduleId,
+                  topicId: q.topicId,
+                })
+              }
+              className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 ${
+                reviewIds.has(q.id)
+                  ? 'border-violet-500/60 bg-violet-500/15 text-violet-300'
+                  : 'border-slate-800 bg-slate-900 text-slate-400 hover:border-violet-500/40 hover:text-violet-300'
+              }`}
+            >
+              <RotateCcw className="h-3.5 w-3.5" />
+              {reviewIds.has(q.id) ? 'Wiederholen ✓' : 'Wiederholen'}
+            </button>
             <button
               type="button"
               onClick={() =>
@@ -512,6 +781,9 @@ export const QuizRunner: React.FC<{
                 {idx + 1}
                 {isDiscussed && (
                   <span className="absolute -right-1 -top-1 h-2 w-2 rounded-full bg-sky-400" />
+                )}
+                {reviewIds.has(entry.question.id) && (
+                  <span className="absolute -left-1 -top-1 h-2 w-2 rounded-full bg-violet-400" />
                 )}
               </button>
             );
@@ -666,28 +938,75 @@ export const QuizRunner: React.FC<{
                     </>
                   )}
                 </div>
-                <button
-                  type="button"
-                  onClick={() =>
-                    onToggleDiscuss({
-                      itemType: 'question',
-                      itemId: q.id,
-                      itemPreview: q.question.slice(0, 120),
-                      moduleId: active.moduleId,
-                      topicId: q.topicId,
-                    })
-                  }
-                  className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-xs font-medium ${
-                    discussIds.has(q.id)
-                      ? 'border-sky-500/60 bg-sky-500/20 text-sky-200'
-                      : 'border-slate-700 bg-slate-900/80 text-slate-300 hover:border-sky-500/50 hover:text-sky-300'
-                  }`}
-                >
-                  <Bookmark className={`h-3.5 w-3.5 ${discussIds.has(q.id) ? 'fill-current' : ''}`} />
-                  {discussIds.has(q.id) ? 'Zum Besprechen vorgemerkt' : 'Noch unklar → Besprechen'}
-                </button>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onToggleReview({
+                        itemType: 'question',
+                        itemId: q.id,
+                        itemPreview: q.question.slice(0, 120),
+                        moduleId: active.moduleId,
+                        topicId: q.topicId,
+                      })
+                    }
+                    className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-xs font-medium ${
+                      reviewIds.has(q.id)
+                        ? 'border-violet-500/60 bg-violet-500/20 text-violet-200'
+                        : 'border-slate-700 bg-slate-900/80 text-slate-300 hover:border-violet-500/50 hover:text-violet-300'
+                    }`}
+                  >
+                    <RotateCcw className="h-3.5 w-3.5" />
+                    {reviewIds.has(q.id) ? 'Wiederholen ✓' : 'Wiederholen'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onToggleDiscuss({
+                        itemType: 'question',
+                        itemId: q.id,
+                        itemPreview: q.question.slice(0, 120),
+                        moduleId: active.moduleId,
+                        topicId: q.topicId,
+                      })
+                    }
+                    className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-xs font-medium ${
+                      discussIds.has(q.id)
+                        ? 'border-sky-500/60 bg-sky-500/20 text-sky-200'
+                        : 'border-slate-700 bg-slate-900/80 text-slate-300 hover:border-sky-500/50 hover:text-sky-300'
+                    }`}
+                  >
+                    <Bookmark className={`h-3.5 w-3.5 ${discussIds.has(q.id) ? 'fill-current' : ''}`} />
+                    {discussIds.has(q.id) ? 'Zum Besprechen vorgemerkt' : 'Besprechen'}
+                  </button>
+                </div>
               </div>
+              {!currentAns.correct &&
+                ((q.type === 'mc' &&
+                  currentAns.selectedMc !== null &&
+                  q.optionExplanations?.[currentAns.selectedMc]) ||
+                  (q.type === 'tf' && q.wrongExplanation)) && (
+                  <div className="mb-3 rounded-lg border border-rose-500/35 bg-slate-950/60 p-3 text-sm text-rose-100">
+                    <div className="mb-1 text-xs font-semibold uppercase tracking-wide text-rose-300">
+                      Warum deine Auswahl nicht stimmt (Gedankenfehler)
+                    </div>
+                    <RichText
+                      content={
+                        q.type === 'mc' && currentAns.selectedMc !== null
+                          ? q.optionExplanations?.[currentAns.selectedMc] ?? ''
+                          : q.type === 'tf'
+                          ? q.wrongExplanation ?? ''
+                          : ''
+                      }
+                    />
+                  </div>
+                )}
               <div className="text-sm text-slate-200">
+                {!currentAns.correct && (
+                  <div className="mb-1 text-xs font-semibold uppercase tracking-wide text-emerald-300">
+                    Richtiger Gedankengang
+                  </div>
+                )}
                 <RichText content={q.explanation} />
               </div>
             </div>
@@ -800,6 +1119,73 @@ export const QuizRunner: React.FC<{
         </div>
       </div>
 
+      {/* Laufende Spezial-Quizze fortsetzen (Problemfragen / Wiederholung) */}
+      {Object.values(drafts)
+        .filter((d) => d.session.quizId === 'problem-training' || d.session.quizId === 'review-training')
+        .map((d) => {
+          const answeredCount = Object.values(d.answers).filter((a) => a.submitted).length;
+          return (
+            <div
+              key={d.session.quizId}
+              className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-emerald-500/35 bg-emerald-500/10 p-5"
+            >
+              <div>
+                <h3 className="font-semibold text-white">
+                  Pausiertes Quiz: {d.session.title}
+                </h3>
+                <p className="text-xs text-emerald-200/80">
+                  Fortschritt gespeichert: {answeredCount} von {d.session.entries.length} Fragen beantwortet (Frage{' '}
+                  {d.qIdx + 1}).
+                </p>
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => clearDraft(d.session.quizId)}
+                  className="rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-xs text-slate-300 hover:border-rose-500/50 hover:text-rose-300"
+                >
+                  Verwerfen
+                </button>
+                <button
+                  type="button"
+                  onClick={() => resumeDraft(d.session.quizId)}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2 text-xs font-semibold text-white hover:bg-emerald-500"
+                >
+                  <Play className="h-3.5 w-3.5 fill-current" />
+                  Fortsetzen
+                </button>
+              </div>
+            </div>
+          );
+        })}
+
+      {/* Spezial-Banner: Zum Wiederholen vorgemerkte Fragen */}
+      {reviewEntries.length > 0 && (
+        <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-violet-500/35 bg-violet-500/10 p-5">
+          <div className="flex items-center gap-3.5">
+            <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-violet-500/20 text-violet-300">
+              <RotateCcw className="h-5 w-5" />
+            </div>
+            <div>
+              <h3 className="font-semibold text-white">
+                {reviewEntries.length} Frage{reviewEntries.length > 1 ? 'n' : ''} zum Wiederholen vorgemerkt
+              </h3>
+              <p className="text-xs text-violet-200/80">
+                Deine persönliche Wiederholungsliste – starte sie jederzeit als kompaktes Trainings-Quiz.
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => launchReviewQuiz(selectedModule)}
+            className="inline-flex items-center gap-1.5 rounded-xl bg-violet-600 px-4 py-2.5 text-xs font-semibold text-white hover:bg-violet-500"
+          >
+            <Play className="h-3.5 w-3.5 fill-current" />
+            Wiederholungs-Quiz starten
+          </button>
+        </div>
+      )}
+
       {/* Spezial-Banner: Problemfragen-Training */}
       {problemItems.length > 0 && (
         <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-amber-500/30 bg-amber-500/10 p-5">
@@ -840,11 +1226,19 @@ export const QuizRunner: React.FC<{
               {mod.quizzes.map((qz) => {
                 const attempts = progress.quizHistory.filter((h) => h.quizId === qz.id);
                 const latest = attempts[attempts.length - 1];
+                const savedDraft = drafts[qz.id];
+                const answeredCount = savedDraft
+                  ? Object.values(savedDraft.answers).filter((a) => a.submitted).length
+                  : 0;
 
                 return (
                   <div
                     key={qz.id}
-                    className="flex flex-col justify-between rounded-2xl border border-slate-800 bg-slate-900/80 p-5 transition hover:border-slate-700"
+                    className={`flex flex-col justify-between rounded-2xl border p-5 transition ${
+                      savedDraft
+                        ? 'border-emerald-500/40 bg-slate-900/90 hover:border-emerald-500/60'
+                        : 'border-slate-800 bg-slate-900/80 hover:border-slate-700'
+                    }`}
                   >
                     <div>
                       <div className="flex items-start justify-between gap-2">
@@ -859,9 +1253,15 @@ export const QuizRunner: React.FC<{
                       {qz.description && (
                         <p className="mt-1.5 text-xs text-slate-400">{qz.description}</p>
                       )}
+                      {savedDraft && (
+                        <div className="mt-2.5 inline-flex items-center gap-1.5 rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-1 text-[11px] font-medium text-emerald-300">
+                          Pausiert · {answeredCount}/{savedDraft.session.entries.length} beantwortet (Frage{' '}
+                          {savedDraft.qIdx + 1})
+                        </div>
+                      )}
                     </div>
 
-                    <div className="mt-5 flex items-center justify-between border-t border-slate-800/80 pt-3.5">
+                    <div className="mt-5 flex items-center justify-between gap-2 border-t border-slate-800/80 pt-3.5">
                       <div className="text-xs text-slate-400">
                         <strong className="text-slate-200">{qz.questions.length}</strong> Fragen
                         {latest && (
@@ -870,14 +1270,30 @@ export const QuizRunner: React.FC<{
                           </span>
                         )}
                       </div>
-                      <button
-                        type="button"
-                        onClick={() => launchStandardQuiz(mod, qz)}
-                        className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-4 py-2 text-xs font-semibold text-white hover:bg-indigo-500"
-                      >
-                        <Play className="h-3.5 w-3.5 fill-current" />
-                        Quiz starten
-                      </button>
+                      <div className="flex items-center gap-1.5">
+                        {savedDraft && (
+                          <button
+                            type="button"
+                            title="Quiz von vorne starten"
+                            onClick={() => launchStandardQuiz(mod, qz, true)}
+                            className="inline-flex items-center justify-center rounded-xl border border-slate-700 bg-slate-950 p-2 text-slate-400 hover:border-rose-500/40 hover:text-rose-300"
+                          >
+                            <RotateCcw className="h-3.5 w-3.5" />
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => launchStandardQuiz(mod, qz)}
+                          className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-semibold text-white ${
+                            savedDraft
+                              ? 'bg-emerald-600 hover:bg-emerald-500'
+                              : 'bg-indigo-600 hover:bg-indigo-500'
+                          }`}
+                        >
+                          <Play className="h-3.5 w-3.5 fill-current" />
+                          {savedDraft ? 'Fortsetzen' : 'Quiz starten'}
+                        </button>
+                      </div>
                     </div>
                   </div>
                 );

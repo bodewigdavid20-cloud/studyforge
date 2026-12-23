@@ -137,4 +137,6 @@ Mehrstufige Aufgaben mit Teilaufgaben (`subtasks[]`: `"numeric"` oder `"open"`).
 - **`data/progress.json`**: Speichert `questionStats`, `exerciseStats`, `guideStates` (gelesen/verstanden pro Erklärseite), `quizHistory` & `dailyActivity` (sowie optional `cardStates` aus älteren Ständen).
 - **`data/flags.json`**: Fehlermeldungen (`itemType: "question" | "exercise" | "guide" | "flashcard"`).
 - **`data/discuss.json`**: Per „Besprechen“-Button vorgemerkte Fragen, Übungen oder Erklärseiten (`itemType: "question" | "exercise" | "guide" | "flashcard"`) → abgearbeitet durch Skill `discuss-questions`.
+- **`data/review.json`**: Per „Wiederholen“-Button vorgemerkte Fragen, Übungen oder Erklärseiten (`items[]`, gleiche Struktur wie `discuss.json`) für gezielte Wiederholungssitzungen in der App.
+- **`data/ux-notes.json`**: Vom Nutzer im UI-Textfeld notierte UX-Änderungswünsche (`notes: [{ id, text, createdAt, resolved }]`). Werden bei einer Lernstand-Analyse **nicht** sofort umgesetzt, sondern danach als Hinweis aufgelistet.
 - **`data/analysis.json`**: Vom Chat (Skill `analyze-progress`) geschrieben und im Dashboard dargestellt.

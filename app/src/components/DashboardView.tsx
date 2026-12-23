@@ -14,10 +14,15 @@ import {
   ChevronDown,
   ChevronUp,
   Bookmark,
+  RotateCcw,
+  MessageSquarePlus,
+  Send,
 } from 'lucide-react';
 import type {
   AnalysisData,
   DiscussData,
+  ReviewData,
+  UxNotesData,
   FlagsData,
   ModuleData,
   ProgressData,
@@ -36,9 +41,15 @@ export const DashboardView: React.FC<{
   flags: FlagsData;
   analysis: AnalysisData | null;
   discuss: DiscussData;
+  review: ReviewData;
+  uxNotes: UxNotesData;
   onRemoveDiscuss: (id: string) => void;
+  onRemoveReview: (id: string) => void;
+  onAddUxNote: (text: string) => Promise<void>;
+  onRemoveUxNote: (id: string) => Promise<void>;
   onOpenGuides: (moduleId?: string, topicId?: string) => void;
   onStartProblemsQuiz: (moduleId?: string) => void;
+  onStartReviewQuiz: (moduleId?: string) => void;
   onStartQuizById: (quizId: string) => void;
 }> = ({
   modules,
@@ -46,15 +57,23 @@ export const DashboardView: React.FC<{
   flags,
   analysis,
   discuss,
+  review,
+  uxNotes,
   onRemoveDiscuss,
+  onRemoveReview,
+  onAddUxNote,
+  onRemoveUxNote,
   onOpenGuides,
   onStartProblemsQuiz,
+  onStartReviewQuiz,
   onStartQuizById,
 }) => {
   const [moduleFilter, setModuleFilter] = useState<string>('all');
   const [onlyCritical, setOnlyCritical] = useState<boolean>(false);
   const [showAllProblems, setShowAllProblems] = useState<boolean>(false);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
+  const [uxDraft, setUxDraft] = useState<string>('');
+  const [savingUx, setSavingUx] = useState<boolean>(false);
 
   const copyPrompt = (key: string, text: string) => {
     navigator.clipboard.writeText(text);
@@ -577,6 +596,143 @@ export const DashboardView: React.FC<{
         </div>
       </div>
 
+      {/* Zum Wiederholen vorgemerkt */}
+      {review.items.filter((r) => !r.resolved).length > 0 && (
+        <div className="rounded-2xl border border-violet-500/30 bg-slate-900/80 p-6">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h3 className="flex items-center gap-2 text-lg font-bold text-white">
+                <RotateCcw className="h-5 w-5 text-violet-400" />
+                Zum Wiederholen vorgemerkt ({review.items.filter((r) => !r.resolved).length})
+              </h3>
+              <p className="text-xs text-slate-400">
+                Fragen, Übungen und Erklärseiten auf deiner persönlichen Wiederholungsliste.
+              </p>
+            </div>
+            {review.items.some((r) => !r.resolved && r.itemType === 'question') && (
+              <button
+                type="button"
+                onClick={() => onStartReviewQuiz(moduleFilter)}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-violet-600 px-4 py-2 text-xs font-semibold text-white hover:bg-violet-500"
+              >
+                <Play className="h-3.5 w-3.5 fill-current" />
+                Wiederholungs-Quiz starten
+              </button>
+            )}
+          </div>
+          <div className="mt-4 space-y-2">
+            {review.items
+              .filter((r) => !r.resolved)
+              .map((r) => {
+                const mod = modules.find((m) => m.id === r.moduleId);
+                return (
+                  <div
+                    key={r.id}
+                    className="flex items-start justify-between gap-3 rounded-xl border border-slate-800 bg-slate-950/60 p-3 text-sm"
+                  >
+                    <div className="min-w-0">
+                      <div className="mb-1 flex flex-wrap items-center gap-2 text-[11px]">
+                        <span className="rounded bg-slate-800 px-2 py-0.5 text-indigo-300">
+                          {mod?.shortTitle || r.moduleId}
+                        </span>
+                        <span className="text-slate-500">
+                          {r.itemType === 'exercise'
+                            ? 'Übung'
+                            : r.itemType === 'guide'
+                            ? 'Erklärseite'
+                            : 'Quizfrage'}{' '}
+                          · {r.itemId}
+                        </span>
+                      </div>
+                      <p className="line-clamp-2 text-slate-200">{r.itemPreview.replace(/\$+/g, '')}</p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => onRemoveReview(r.id)}
+                      className="shrink-0 rounded-lg border border-slate-700 px-2.5 py-1 text-xs text-slate-300 hover:bg-slate-800"
+                    >
+                      Entfernen
+                    </button>
+                  </div>
+                );
+              })}
+          </div>
+        </div>
+      )}
+
+      {/* UX-Änderungswünsche & Ideen (werden bei Lernstand-Analyse nur als Hinweis gemeldet) */}
+      <div className="rounded-2xl border border-slate-800 bg-slate-900/80 p-6 space-y-4">
+        <div>
+          <h3 className="flex items-center gap-2 text-lg font-bold text-white">
+            <MessageSquarePlus className="h-5 w-5 text-indigo-400" />
+            UX-Änderungswünsche &amp; App-Ideen
+          </h3>
+          <p className="mt-0.5 text-xs text-slate-400">
+            Notiere hier gewünschte Änderungen an der App (<code className="text-slate-300">data/ux-notes.json</code>).
+            Bei einer Lernstand-Analyse setzt die KI zuerst nur die Analyse um und weist dich danach auf diese offenen Wünsche hin.
+          </p>
+        </div>
+
+        <form
+          onSubmit={async (e) => {
+            e.preventDefault();
+            const trimmed = uxDraft.trim();
+            if (!trimmed) return;
+            setSavingUx(true);
+            try {
+              await onAddUxNote(trimmed);
+              setUxDraft('');
+            } finally {
+              setSavingUx(false);
+            }
+          }}
+          className="flex flex-col sm:flex-row gap-2.5"
+        >
+          <textarea
+            rows={2}
+            value={uxDraft}
+            onChange={(e) => setUxDraft(e.target.value)}
+            placeholder="z. B. Im Bahn-Quiz wäre ein Timer oder Dark/Light-Toggle praktisch..."
+            className="flex-1 rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2.5 text-sm text-white placeholder-slate-500 focus:border-indigo-500 focus:outline-none"
+          />
+          <button
+            type="submit"
+            disabled={savingUx || !uxDraft.trim()}
+            className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-xl bg-indigo-600 px-4 py-2.5 text-xs font-semibold text-white hover:bg-indigo-500 disabled:opacity-40 sm:self-end"
+          >
+            <Send className="h-3.5 w-3.5" />
+            {savingUx ? 'Speichere...' : 'UX-Wunsch speichern'}
+          </button>
+        </form>
+
+        {uxNotes.notes.filter((n) => !n.resolved).length > 0 && (
+          <div className="space-y-2 pt-1">
+            {uxNotes.notes
+              .filter((n) => !n.resolved)
+              .map((n) => (
+                <div
+                  key={n.id}
+                  className="flex items-start justify-between gap-3 rounded-xl border border-slate-800 bg-slate-950/60 p-3 text-sm"
+                >
+                  <div className="min-w-0">
+                    <p className="text-slate-200 whitespace-pre-wrap">{n.text}</p>
+                    <span className="text-[11px] text-slate-500">
+                      {new Date(n.createdAt).toLocaleString('de-DE')}
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => onRemoveUxNote(n.id)}
+                    className="shrink-0 rounded-lg border border-slate-700 px-2.5 py-1 text-xs text-slate-300 hover:bg-slate-800"
+                  >
+                    Entfernen
+                  </button>
+                </div>
+              ))}
+          </div>
+        )}
+      </div>
+
       {/* Zum Besprechen vorgemerkt */}
       {discuss.items.filter((d) => !d.resolved).length > 0 && (
         <div className="rounded-2xl border border-sky-500/30 bg-slate-900/80 p-6">
@@ -631,6 +787,12 @@ export const DashboardView: React.FC<{
                         </span>
                       </div>
                       <p className="line-clamp-2 text-slate-200">{d.itemPreview.replace(/\$+/g, '')}</p>
+                      {d.note && (
+                        <p className="mt-1.5 rounded-lg border border-sky-500/25 bg-sky-500/10 px-2.5 py-1.5 text-xs text-sky-200 whitespace-pre-wrap">
+                          <span className="font-semibold text-sky-300">Meine Frage: </span>
+                          {d.note}
+                        </p>
+                      )}
                     </div>
                     <button
                       type="button"

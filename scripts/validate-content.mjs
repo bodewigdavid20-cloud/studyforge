@@ -204,6 +204,13 @@ if (!fs.existsSync(CONTENT_DIR)) {
                   q.correctIndex >= q.options.length
                 ) {
                   fail(`MC-Frage "${q.id}": "correctIndex" außerhalb des gültigen Bereichs.`);
+                } else if (
+                  q.optionExplanations !== undefined &&
+                  (!Array.isArray(q.optionExplanations) || q.optionExplanations.length !== q.options.length)
+                ) {
+                  fail(
+                    `MC-Frage "${q.id}": "optionExplanations" muss genau so viele Einträge wie "options" haben.`
+                  );
                 }
               } else if (q.type === 'tf') {
                 if (typeof q.correctBoolean !== 'boolean') {
@@ -288,7 +295,7 @@ if (!fs.existsSync(CONTENT_DIR)) {
 }
 
 // Data-Dateien prüfen (falls vorhanden)
-for (const dataFile of ['progress.json', 'flags.json', 'discuss.json', 'analysis.json']) {
+for (const dataFile of ['progress.json', 'flags.json', 'discuss.json', 'review.json', 'ux-notes.json', 'analysis.json']) {
   const full = path.join(DATA_DIR, dataFile);
   if (fs.existsSync(full)) {
     readJson(full);

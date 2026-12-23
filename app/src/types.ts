@@ -39,11 +39,15 @@ export interface McQuestion extends BaseQuestion {
   type: 'mc';
   options: string[];
   correctIndex: number;
+  /** Optionale Erklärungen pro Antwortoption (Index entspricht options[]) – erklärt bei falscher Wahl den konkreten Gedankenfehler. */
+  optionExplanations?: string[];
 }
 
 export interface TfQuestion extends BaseQuestion {
   type: 'tf';
   correctBoolean: boolean;
+  /** Optionale Erklärung des konkreten Gedankenfehlers, falls die falsche Antwort gewählt wurde. */
+  wrongExplanation?: string;
 }
 
 export interface NumericQuestion extends BaseQuestion {
@@ -267,6 +271,7 @@ export interface MobileSyncBundle {
   assets: Record<string, string>;
   progress: ProgressData;
   discuss: DiscussData;
+  review?: ReviewData;
   flags: FlagsData;
 }
 
@@ -279,11 +284,15 @@ export interface MobileSyncDelta {
   guideStates: Record<string, GuideState>;
   discussAdds: DiscussEntry[];
   discussRemovedItemIds: string[];
+  reviewAdds?: ReviewEntry[];
+  reviewRemovedItemIds?: string[];
+  uxNoteAdds?: UxNoteEntry[];
   flagAdds: FlagEntry[];
 }
 
 export interface SyncInfoResponse {
   lanIps: string[];
+  lanInterfaces?: { name: string; ip: string }[];
   port: number;
   pwaUrl: string;
 }
@@ -323,6 +332,23 @@ export interface DiscussData {
   items: DiscussEntry[];
 }
 
+export type ReviewEntry = DiscussEntry;
+
+export interface ReviewData {
+  items: ReviewEntry[];
+}
+
+export interface UxNoteEntry {
+  id: string;
+  text: string;
+  createdAt: string;
+  resolved: boolean;
+}
+
+export interface UxNotesData {
+  notes: UxNoteEntry[];
+}
+
 export interface PriorityAction {
   moduleId: string;
   topicId?: string;
@@ -351,6 +377,8 @@ export interface WorkspaceState {
   progress: ProgressData;
   flags: FlagsData;
   discuss: DiscussData;
+  review?: ReviewData;
+  uxNotes?: UxNotesData;
   analysis: AnalysisData | null;
 }
 

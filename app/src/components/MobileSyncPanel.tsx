@@ -57,6 +57,13 @@ export const MobileSyncPanel: React.FC<{
       const returnUrl = `${window.location.origin}${window.location.pathname}`;
       const target = `${cleanOrigin}/sync-push#payload=${encoded}&return=${encodeURIComponent(returnUrl)}`;
       window.location.href = target;
+      // Falls der PC nicht erreichbar ist (Firewall/IP), Button nach 6s wieder freigeben
+      setTimeout(() => {
+        setSyncing(false);
+        setError(
+          `Keine Antwort von ${cleanOrigin}. Prüfe am PC: Läuft start.bat? Stimmt die WLAN-IP? Ist Port 5173 in der Windows-Firewall erlaubt (wlan-firewall-freigeben.bat)?`
+        );
+      }, 6000);
     } catch (err) {
       setError(`Sync-Vorbereitung fehlgeschlagen: ${String(err)}`);
       setSyncing(false);

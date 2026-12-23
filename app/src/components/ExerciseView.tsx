@@ -6,6 +6,7 @@ import {
   Eye,
   Flag,
   Bookmark,
+  RotateCcw,
   CheckCircle2,
   XCircle,
   ArrowLeft,
@@ -45,6 +46,7 @@ export const ExerciseView: React.FC<{
   modules: ModuleData[];
   progress: ProgressData;
   discussIds: Set<string>;
+  reviewIds: Set<string>;
   onRecord: (
     moduleId: string,
     exercise: Exercise,
@@ -54,7 +56,8 @@ export const ExerciseView: React.FC<{
   ) => Promise<void>;
   onFlag: (target: FlagTarget) => void;
   onToggleDiscuss: (target: FlagTarget) => void;
-}> = ({ modules, progress, discussIds, onRecord, onFlag, onToggleDiscuss }) => {
+  onToggleReview: (target: FlagTarget) => void;
+}> = ({ modules, progress, discussIds, reviewIds, onRecord, onFlag, onToggleDiscuss, onToggleReview }) => {
   const [selectedModule, setSelectedModule] = useState('all');
   const [active, setActive] = useState<{ moduleId: string; exercise: Exercise } | null>(null);
   const [ui, setUi] = useState<Record<string, SubtaskUi>>({});
@@ -132,6 +135,18 @@ export const ExerciseView: React.FC<{
             <ArrowLeft className="h-3.5 w-3.5" /> Übersicht
           </button>
           <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => onToggleReview(target)}
+              className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 ${
+                reviewIds.has(exercise.id)
+                  ? 'border-violet-500/60 bg-violet-500/15 text-violet-300'
+                  : 'border-slate-800 bg-slate-900 text-slate-400 hover:text-violet-300'
+              }`}
+            >
+              <RotateCcw className="h-3.5 w-3.5" />
+              {reviewIds.has(exercise.id) ? 'Wiederholen ✓' : 'Wiederholen'}
+            </button>
             <button
               type="button"
               onClick={() => onToggleDiscuss(target)}

@@ -35,6 +35,7 @@ import { GuideView, type GuideStartPreset } from './components/GuideView';
 import { QuizRunner, type QuizStartPreset } from './components/QuizRunner';
 import { ExerciseView } from './components/ExerciseView';
 import { FlagModal, type FlagTarget } from './components/FlagModal';
+import { DiscussModal } from './components/DiscussModal';
 import { ChatShortcutsModal } from './components/ChatShortcutsModal';
 import { MobileSyncModal } from './components/MobileSyncModal';
 import { MobileSyncPanel } from './components/MobileSyncPanel';
@@ -59,6 +60,7 @@ export const App: React.FC = () => {
   const [guidePreset, setGuidePreset] = useState<GuideStartPreset | null>(null);
   const [quizPreset, setQuizPreset] = useState<QuizStartPreset | null>(null);
   const [flagTarget, setFlagTarget] = useState<FlagTarget | null>(null);
+  const [discussTarget, setDiscussTarget] = useState<FlagTarget | null>(null);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [syncModalOpen, setSyncModalOpen] = useState(false);
   const [installPrompt, setInstallPrompt] = useState<BeforeInstallPromptEvent | null>(null);
@@ -438,31 +440,41 @@ export const App: React.FC = () => {
     }
   };
 
-  const handleToggleDiscuss = async (target: FlagTarget) => {
+  const handleToggleDiscuss = (target: FlagTarget) => {
+    setDiscussTarget(target);
+  };
+
+  const handleSaveDiscuss = async (target: FlagTarget, note: string) => {
     if (!state) return;
     const items = state.discuss?.items ?? [];
     const existing = items.find((i) => i.itemId === target.itemId && !i.resolved);
+    const trimmedNote = note.trim();
 
     if (existing) {
-      const nextDiscuss = { items: items.filter((i) => i.id !== existing.id) };
+      const updatedItem = { ...existing, note: trimmedNote || undefined };
+      const nextDiscuss = {
+        items: items.map((i) => (i.id === existing.id ? updatedItem : i)),
+      };
       if (isMobileOffline && mobileRecord) {
+        const filteredAdds = mobileRecord.pendingDelta.discussAdds.filter(
+          (d) => d.itemId !== target.itemId
+        );
         await commitMobileRecord({
           ...mobileRecord,
           workspace: { ...mobileRecord.workspace, discuss: nextDiscuss },
           pendingDelta: {
             ...mobileRecord.pendingDelta,
-            discussAdds: mobileRecord.pendingDelta.discussAdds.filter(
-              (d) => d.itemId !== target.itemId
-            ),
-            discussRemovedItemIds: Array.from(
-              new Set([...mobileRecord.pendingDelta.discussRemovedItemIds, target.itemId])
+            discussAdds: [...filteredAdds, updatedItem],
+            discussRemovedItemIds: mobileRecord.pendingDelta.discussRemovedItemIds.filter(
+              (id) => id !== target.itemId
             ),
           },
         });
+        showToast('Besprechungs-Notiz offline aktualisiert.');
       } else {
         await persistDiscuss(nextDiscuss);
+        showToast('Besprechungs-Notiz gespeichert (data/discuss.json).');
       }
-      showToast('Besprechungs-Markierung entfernt.');
     } else {
       const newItem = {
         id: `discuss-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
@@ -471,6 +483,7 @@ export const App: React.FC = () => {
         itemPreview: target.itemPreview,
         moduleId: target.moduleId,
         topicId: target.topicId,
+        note: trimmedNote || undefined,
         createdAt: new Date().toISOString(),
         resolved: false,
       };
@@ -495,13 +508,158 @@ export const App: React.FC = () => {
     }
   };
 
+  const handleUnmarkDiscuss = async (target: FlagTarget) => {
+    if (!state) return;
+    const items = state.discuss?.items ?? [];
+    const existing = items.find((i) => i.itemId === target.itemId && !i.resolved);
+    if (!existing) return;
+    const nextDiscuss = { items: items.filter((i) => i.id !== existing.id) };
+    if (isMobileOffline && mobileRecord) {
+      await commitMobileRecord({
+        ...mobileRecord,
+        workspace: { ...mobileRecord.workspace, discuss: nextDiscuss },
+        pendingDelta: {
+          ...mobileRecord.pendingDelta,
+          discussAdds: mobileRecord.pendingDelta.discussAdds.filter(
+            (d) => d.itemId !== target.itemId
+          ),
+          discussRemovedItemIds: Array.from(
+            new Set([...mobileRecord.pendingDelta.discussRemovedItemIds, target.itemId])
+          ),
+        },
+      });
+    } else {
+      await persistDiscuss(nextDiscuss);
+    }
+    showToast('Besprechungs-Markierung entfernt.');
+  };
+
   const handleRemoveDiscuss = async (id: string) => {
     if (!state) return;
     await persistDiscuss({ items: (state.discuss?.items ?? []).filter((i) => i.id !== id) });
   };
 
+  const persistReview = async (next: NonNullable<WorkspaceState['review']>) => {
+    setState((prev) => (prev ? { ...prev, review: next } : prev));
+    if (!isMobileOffline) {
+      await fetch('/api/review', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(next),
+      });
+    }
+  };
+
+  const handleToggleReview = async (target: FlagTarget) => {
+    if (!state) return;
+    const items = state.review?.items ?? [];
+    const existing = items.find((i) => i.itemId === target.itemId && !i.resolved);
+
+    if (existing) {
+      const nextReview = { items: items.filter((i) => i.id !== existing.id) };
+      if (isMobileOffline && mobileRecord) {
+        await commitMobileRecord({
+          ...mobileRecord,
+          workspace: { ...mobileRecord.workspace, review: nextReview },
+          pendingDelta: {
+            ...mobileRecord.pendingDelta,
+            reviewAdds: (mobileRecord.pendingDelta.reviewAdds ?? []).filter(
+              (r) => r.itemId !== target.itemId
+            ),
+            reviewRemovedItemIds: Array.from(
+              new Set([...(mobileRecord.pendingDelta.reviewRemovedItemIds ?? []), target.itemId])
+            ),
+          },
+        });
+      } else {
+        await persistReview(nextReview);
+      }
+      showToast('Von der Wiederholungsliste entfernt.');
+    } else {
+      const newItem = {
+        id: `review-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        itemType: target.itemType,
+        itemId: target.itemId,
+        itemPreview: target.itemPreview,
+        moduleId: target.moduleId,
+        topicId: target.topicId,
+        createdAt: new Date().toISOString(),
+        resolved: false,
+      };
+      const nextReview = { items: [...items, newItem] };
+      if (isMobileOffline && mobileRecord) {
+        await commitMobileRecord({
+          ...mobileRecord,
+          workspace: { ...mobileRecord.workspace, review: nextReview },
+          pendingDelta: {
+            ...mobileRecord.pendingDelta,
+            reviewAdds: [...(mobileRecord.pendingDelta.reviewAdds ?? []), newItem],
+            reviewRemovedItemIds: (mobileRecord.pendingDelta.reviewRemovedItemIds ?? []).filter(
+              (id) => id !== target.itemId
+            ),
+          },
+        });
+        showToast('Offline zum Wiederholen vorgemerkt.');
+      } else {
+        await persistReview(nextReview);
+        showToast('Zum Wiederholen vorgemerkt (data/review.json).');
+      }
+    }
+  };
+
+  const handleRemoveReview = async (id: string) => {
+    if (!state) return;
+    await persistReview({ items: (state.review?.items ?? []).filter((i) => i.id !== id) });
+  };
+
+  const handleAddUxNote = async (text: string) => {
+    if (!state) return;
+    const newNote = {
+      id: `ux-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      text,
+      createdAt: new Date().toISOString(),
+      resolved: false,
+    };
+    const nextUxNotes = { notes: [...(state.uxNotes?.notes ?? []), newNote] };
+    setState((prev) => (prev ? { ...prev, uxNotes: nextUxNotes } : prev));
+    if (isMobileOffline && mobileRecord) {
+      await commitMobileRecord({
+        ...mobileRecord,
+        workspace: { ...mobileRecord.workspace, uxNotes: nextUxNotes },
+        pendingDelta: {
+          ...mobileRecord.pendingDelta,
+          uxNoteAdds: [...(mobileRecord.pendingDelta.uxNoteAdds ?? []), newNote],
+        },
+      });
+      showToast('UX-Wunsch offline notiert (wird beim PC-Sync übertragen).');
+    } else {
+      await fetch('/api/ux-notes', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(nextUxNotes),
+      });
+      showToast('UX-Wunsch in data/ux-notes.json gespeichert.');
+    }
+  };
+
+  const handleRemoveUxNote = async (id: string) => {
+    if (!state) return;
+    const nextUxNotes = { notes: (state.uxNotes?.notes ?? []).filter((n) => n.id !== id) };
+    setState((prev) => (prev ? { ...prev, uxNotes: nextUxNotes } : prev));
+    if (!isMobileOffline) {
+      await fetch('/api/ux-notes', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(nextUxNotes),
+      });
+    }
+  };
+
   const discussIds = new Set(
     (state?.discuss?.items ?? []).filter((i) => !i.resolved).map((i) => i.itemId)
+  );
+  const reviewIds = new Set(
+    (state?.review?.items ?? []).filter((i) => !i.resolved).map((i) => i.itemId)
   );
 
   const handleResetProgress = async () => {
@@ -664,13 +822,22 @@ export const App: React.FC = () => {
             flags={state.flags}
             analysis={state.analysis}
             discuss={state.discuss ?? { items: [] }}
+            review={state.review ?? { items: [] }}
+            uxNotes={state.uxNotes ?? { notes: [] }}
             onRemoveDiscuss={handleRemoveDiscuss}
+            onRemoveReview={handleRemoveReview}
+            onAddUxNote={handleAddUxNote}
+            onRemoveUxNote={handleRemoveUxNote}
             onOpenGuides={(moduleId, topicId) => {
               setGuidePreset({ moduleId, topicId });
               setActiveTab('guides');
             }}
             onStartProblemsQuiz={(moduleId) => {
               setQuizPreset({ mode: 'problems', moduleId });
+              setActiveTab('quizzes');
+            }}
+            onStartReviewQuiz={(moduleId) => {
+              setQuizPreset({ mode: 'review', moduleId });
               setActiveTab('quizzes');
             }}
             onStartQuizById={(quizId) => {
@@ -689,6 +856,8 @@ export const App: React.FC = () => {
               onClearPreset={() => setGuidePreset(null)}
               discussIds={discussIds}
               onToggleDiscuss={handleToggleDiscuss}
+              reviewIds={reviewIds}
+              onToggleReview={handleToggleReview}
               onToggleUnderstood={handleToggleGuideUnderstood}
               onFlag={setFlagTarget}
             />
@@ -718,6 +887,8 @@ export const App: React.FC = () => {
               onFlag={setFlagTarget}
               discussIds={discussIds}
               onToggleDiscuss={handleToggleDiscuss}
+              reviewIds={reviewIds}
+              onToggleReview={handleToggleReview}
             />
           ) : (
             <MobileSyncPanel
@@ -738,9 +909,11 @@ export const App: React.FC = () => {
             modules={state.modules}
             progress={state.progress}
             discussIds={discussIds}
+            reviewIds={reviewIds}
             onRecord={handleRecordSubtask}
             onFlag={setFlagTarget}
             onToggleDiscuss={handleToggleDiscuss}
+            onToggleReview={handleToggleReview}
           />
         )}
 
@@ -769,6 +942,23 @@ export const App: React.FC = () => {
         target={flagTarget}
         onClose={() => setFlagTarget(null)}
         onSubmit={handleSubmitFlag}
+      />
+
+      <DiscussModal
+        target={discussTarget}
+        isAlreadyMarked={Boolean(
+          discussTarget &&
+            state?.discuss?.items.some((i) => i.itemId === discussTarget.itemId && !i.resolved)
+        )}
+        existingNote={
+          discussTarget
+            ? state?.discuss?.items.find((i) => i.itemId === discussTarget.itemId && !i.resolved)
+                ?.note
+            : undefined
+        }
+        onClose={() => setDiscussTarget(null)}
+        onSave={handleSaveDiscuss}
+        onRemove={handleUnmarkDiscuss}
       />
 
       {!isMobileOffline && state && (

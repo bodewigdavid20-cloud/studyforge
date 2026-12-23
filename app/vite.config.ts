@@ -53,22 +53,38 @@ function sendHtml(res: ServerResponse, status: number, html: string) {
   res.end(html);
 }
 
-function getLanIpv4Addresses(): string[] {
+interface LanInterfaceInfo {
+  name: string;
+  ip: string;
+}
+
+function getLanInterfaces(): LanInterfaceInfo[] {
   const nets = os.networkInterfaces();
-  const ips: string[] = [];
+  const list: LanInterfaceInfo[] = [];
   for (const name of Object.keys(nets)) {
     for (const net of nets[name] || []) {
       if (net.family === 'IPv4' && !net.internal && !net.address.startsWith('169.254.')) {
-        ips.push(net.address);
+        list.push({ name, ip: net.address });
       }
     }
   }
-  // Heim-WLAN-Adressen (192.168.*, 10.*, 172.*) nach vorn sortieren
-  return ips.sort((a, b) => {
-    const score = (ip: string) =>
-      ip.startsWith('192.168.') ? 0 : ip.startsWith('10.') ? 1 : ip.startsWith('172.') ? 2 : 3;
+  const isVirtual = (n: string) => /wsl|vethernet|hyper-v|virtualbox|vmware|docker|tailscale|zerotier|vbox/i.test(n);
+  const isWifi = (n: string) => /wi-?fi|wlan|wireless/i.test(n);
+  return list.sort((a, b) => {
+    const score = (item: LanInterfaceInfo) => {
+      if (isVirtual(item.name)) return 10;
+      if (isWifi(item.name) && item.ip.startsWith('192.168.')) return 0;
+      if (isWifi(item.name)) return 1;
+      if (item.ip.startsWith('192.168.')) return 2;
+      if (item.ip.startsWith('10.')) return 3;
+      return 5;
+    };
     return score(a) - score(b);
   });
+}
+
+function getLanIpv4Addresses(): string[] {
+  return getLanInterfaces().map((x) => x.ip);
 }
 
 function encodeGzipBase64Url(obj: unknown): string {
@@ -165,9 +181,11 @@ function loadFullWorkspaceState() {
   const progress = readJsonSafe(path.join(DATA_DIR, 'progress.json'), EMPTY_PROGRESS);
   const flags = readJsonSafe(path.join(DATA_DIR, 'flags.json'), { flags: [] });
   const discuss = readJsonSafe(path.join(DATA_DIR, 'discuss.json'), { items: [] });
+  const review = readJsonSafe(path.join(DATA_DIR, 'review.json'), { items: [] });
+  const uxNotes = readJsonSafe(path.join(DATA_DIR, 'ux-notes.json'), { notes: [] });
   const analysis = readJsonSafe(path.join(DATA_DIR, 'analysis.json'), null);
 
-  return { modules, progress, flags, discuss, analysis };
+  return { modules, progress, flags, discuss, review, uxNotes, analysis };
 }
 
 function getConfiguredPwaUrl(): string {
@@ -236,6 +254,7 @@ function buildMobileBundle(opts: {
     assets,
     progress: full.progress,
     discuss: full.discuss,
+    review: full.review,
     flags: full.flags,
   };
 }
@@ -270,10 +289,28 @@ interface IncomingDelta {
     itemPreview: string;
     moduleId: string;
     topicId: string;
+    note?: string;
     createdAt: string;
     resolved: boolean;
   }[];
   discussRemovedItemIds?: string[];
+  reviewAdds?: {
+    id: string;
+    itemType: string;
+    itemId: string;
+    itemPreview: string;
+    moduleId: string;
+    topicId: string;
+    createdAt: string;
+    resolved: boolean;
+  }[];
+  reviewRemovedItemIds?: string[];
+  uxNoteAdds?: {
+    id: string;
+    text: string;
+    createdAt: string;
+    resolved: boolean;
+  }[];
   flagAdds?: {
     id: string;
     itemType: string;
@@ -318,6 +355,14 @@ function mergeMobileDeltaIntoWorkspace(delta: IncomingDelta) {
   const discuss = readJsonSafe<{ items: { id: string; itemId: string; resolved?: boolean; [k: string]: unknown }[] }>(
     path.join(DATA_DIR, 'discuss.json'),
     { items: [] }
+  );
+  const review = readJsonSafe<{ items: { id: string; itemId: string; resolved?: boolean; [k: string]: unknown }[] }>(
+    path.join(DATA_DIR, 'review.json'),
+    { items: [] }
+  );
+  const uxNotes = readJsonSafe<{ notes: { id: string; text: string; createdAt: string; resolved: boolean }[] }>(
+    path.join(DATA_DIR, 'ux-notes.json'),
+    { notes: [] }
   );
   const flags = readJsonSafe<{ flags: { id: string; [k: string]: unknown }[] }>(
     path.join(DATA_DIR, 'flags.json'),
@@ -394,13 +439,43 @@ function mergeMobileDeltaIntoWorkspace(delta: IncomingDelta) {
     discuss.items = discuss.items.filter((i) => i.resolved || !removedIds.has(i.itemId));
   }
   const existingDiscussIds = new Set(discuss.items.map((i) => i.id));
-  const openDiscussItemIds = new Set(discuss.items.filter((i) => !i.resolved).map((i) => i.itemId));
   for (const d of delta.discussAdds || []) {
-    if (!existingDiscussIds.has(d.id) && !openDiscussItemIds.has(d.itemId)) {
+    const existingOpen = discuss.items.find((i) => !i.resolved && i.itemId === d.itemId);
+    if (existingOpen) {
+      if (d.note !== undefined && d.note !== existingOpen.note) {
+        existingOpen.note = d.note;
+        newDiscuss += 1;
+      }
+    } else if (!existingDiscussIds.has(d.id)) {
       discuss.items.push(d);
       existingDiscussIds.add(d.id);
-      openDiscussItemIds.add(d.itemId);
       newDiscuss += 1;
+    }
+  }
+
+  // Review-Einträge (Wiederholen) zusammenführen
+  let newReview = 0;
+  const removedReviewIds = new Set(delta.reviewRemovedItemIds || []);
+  if (removedReviewIds.size > 0) {
+    review.items = review.items.filter((i) => i.resolved || !removedReviewIds.has(i.itemId));
+  }
+  const existingReviewIds = new Set(review.items.map((i) => i.id));
+  const openReviewItemIds = new Set(review.items.filter((i) => !i.resolved).map((i) => i.itemId));
+  for (const r of delta.reviewAdds || []) {
+    if (!existingReviewIds.has(r.id) && !openReviewItemIds.has(r.itemId)) {
+      review.items.push(r);
+      existingReviewIds.add(r.id);
+      openReviewItemIds.add(r.itemId);
+      newReview += 1;
+    }
+  }
+
+  // UX-Notizen zusammenführen
+  const existingUxIds = new Set(uxNotes.notes.map((n) => n.id));
+  for (const u of delta.uxNoteAdds || []) {
+    if (u.id && !existingUxIds.has(u.id)) {
+      uxNotes.notes.push(u);
+      existingUxIds.add(u.id);
     }
   }
 
@@ -418,6 +493,8 @@ function mergeMobileDeltaIntoWorkspace(delta: IncomingDelta) {
   progress.updatedAt = new Date().toISOString();
   writeJsonAtomic(path.join(DATA_DIR, 'progress.json'), progress);
   writeJsonAtomic(path.join(DATA_DIR, 'discuss.json'), discuss);
+  writeJsonAtomic(path.join(DATA_DIR, 'review.json'), review);
+  writeJsonAtomic(path.join(DATA_DIR, 'ux-notes.json'), uxNotes);
   writeJsonAtomic(path.join(DATA_DIR, 'flags.json'), flags);
 
   return {
@@ -425,6 +502,7 @@ function mergeMobileDeltaIntoWorkspace(delta: IncomingDelta) {
     newQuizRuns,
     newGuides,
     newDiscuss,
+    newReview,
     newFlags,
     duplicateSkipped,
   };
@@ -494,11 +572,35 @@ function attachApiMiddleware(middlewares: {
       return;
     }
 
+    if (urlPath === '/api/review' && req.method === 'POST') {
+      try {
+        const body = JSON.parse(await readBody(req));
+        writeJsonAtomic(path.join(DATA_DIR, 'review.json'), body);
+        sendJson(res, 200, { ok: true, review: body });
+      } catch (err) {
+        sendJson(res, 400, { ok: false, error: String(err) });
+      }
+      return;
+    }
+
+    if (urlPath === '/api/ux-notes' && req.method === 'POST') {
+      try {
+        const body = JSON.parse(await readBody(req));
+        writeJsonAtomic(path.join(DATA_DIR, 'ux-notes.json'), body);
+        sendJson(res, 200, { ok: true, uxNotes: body });
+      } catch (err) {
+        sendJson(res, 400, { ok: false, error: String(err) });
+      }
+      return;
+    }
+
     // === HANDY-SYNC ENDPOINTS (LOKALES WLAN + PWA HANDOFF) ===
 
     if (urlPath === '/api/sync/info' && req.method === 'GET') {
+      const lanInterfaces = getLanInterfaces();
       sendJson(res, 200, {
-        lanIps: getLanIpv4Addresses(),
+        lanIps: lanInterfaces.map((x) => x.ip),
+        lanInterfaces,
         port: Number(req.headers.host?.split(':')[1] || 5173),
         pwaUrl: getConfiguredPwaUrl(),
       });
