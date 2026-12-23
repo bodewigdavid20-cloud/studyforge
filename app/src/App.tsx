@@ -808,21 +808,61 @@ export const App: React.FC = () => {
     <div className="min-h-screen bg-slate-950 text-slate-100">
       {/* Top Header */}
       <header className="sticky top-0 z-30 border-b border-slate-800/80 bg-slate-950/90 backdrop-blur-md">
-        <div className="mx-auto flex max-w-6xl items-center justify-between gap-3 px-3 sm:px-4 py-2.5 sm:py-3">
-          {/* Brand + aktueller Bereich (auf Handy kompakt sichtbar) */}
-          <div className="flex min-w-0 items-center gap-2.5">
+        <div className="mx-auto flex max-w-6xl items-center justify-between gap-3 px-2 sm:px-4 py-1.5 md:py-3">
+          {/* Mobile Navigation (konstant oben zentriert, ohne Logo/Name/Offline-Badge) */}
+          <nav
+            className={`mx-auto grid w-full max-w-lg md:hidden ${
+              navTabs.length === 5 ? 'grid-cols-5' : 'grid-cols-4'
+            }`}
+          >
+            {navTabs.map((tab) => {
+              const meta = navMeta[tab];
+              const isActive = activeTab === tab;
+              const isSync = tab === 'sync';
+              return (
+                <button
+                  key={tab}
+                  type="button"
+                  onClick={() => setActiveTab(tab)}
+                  className={`relative flex flex-col items-center justify-center gap-0.5 rounded-lg py-1.5 text-[10px] font-semibold transition ${
+                    isActive
+                      ? isSync
+                        ? 'text-emerald-300'
+                        : 'text-indigo-300'
+                      : 'text-slate-400 active:text-white'
+                  }`}
+                >
+                  {isActive && (
+                    <span
+                      className={`absolute bottom-0 inset-x-3 h-0.5 rounded-full ${
+                        isSync ? 'bg-emerald-400' : 'bg-indigo-400'
+                      }`}
+                    />
+                  )}
+                  <span className="relative">
+                    {meta.icon}
+                    {isSync && pendingSyncCount > 0 && (
+                      <span className="absolute -right-2 -top-1.5 rounded-full bg-amber-400 px-1 text-[9px] font-bold leading-tight text-slate-950">
+                        {pendingSyncCount}
+                      </span>
+                    )}
+                  </span>
+                  <span>{meta.shortLabel}</span>
+                </button>
+              );
+            })}
+          </nav>
+
+          {/* Brand (nur Desktop) */}
+          <div className="hidden min-w-0 items-center gap-2.5 md:flex">
             <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-indigo-600 text-white shadow-lg shadow-indigo-600/25">
               <GraduationCap className="h-5 w-5" />
             </div>
             <div className="min-w-0">
               <div className="flex items-center gap-2">
                 <span className="text-base font-bold tracking-tight text-white">StudyForge</span>
-                <span className="text-slate-600 md:hidden">/</span>
-                <span className="truncate text-sm font-semibold text-indigo-300 md:hidden">
-                  {currentMeta.label}
-                </span>
               </div>
-              <div className="hidden text-[11px] text-slate-400 md:block">
+              <div className="text-[11px] text-slate-400">
                 {isMobileOffline ? 'Offline-App · voller Umfang' : 'Mathe · E-Technik · Informatik'}
               </div>
             </div>
@@ -859,9 +899,9 @@ export const App: React.FC = () => {
             })}
           </nav>
 
-          {/* Utility Actions (rechts) */}
-          {!isMobileOffline ? (
-            <div className="flex items-center gap-1.5 sm:gap-2">
+          {/* Utility Actions (rechts, nur Desktop) */}
+          {!isMobileOffline && (
+            <div className="hidden items-center gap-1.5 sm:gap-2 md:flex">
               <button
                 type="button"
                 onClick={() => setSyncModalOpen(true)}
@@ -887,25 +927,12 @@ export const App: React.FC = () => {
                 <RefreshCw className={`h-3.5 w-3.5 ${refreshing ? 'animate-spin text-indigo-400' : ''}`} />
               </button>
             </div>
-          ) : (
-            <button
-              type="button"
-              onClick={() => setActiveTab('sync')}
-              className={`inline-flex items-center gap-1.5 rounded-xl border px-2.5 py-1.5 text-[11px] font-semibold transition md:hidden ${
-                pendingSyncCount > 0
-                  ? 'border-amber-500/40 bg-amber-500/15 text-amber-200'
-                  : 'border-emerald-500/30 bg-emerald-500/10 text-emerald-300'
-              }`}
-            >
-              <Wifi className="h-3.5 w-3.5" />
-              {pendingSyncCount > 0 ? `${pendingSyncCount} offen` : 'Offline'}
-            </button>
           )}
         </div>
       </header>
 
       {/* Main Content */}
-      <main className="mx-auto max-w-6xl px-3 sm:px-4 pt-4 sm:pt-6 pb-24 md:pb-8">
+      <main className="mx-auto max-w-6xl px-3 sm:px-4 pt-4 sm:pt-6 pb-8">
         {/* Klarer Seiten-Header ("Wo bin ich gerade?") */}
         <div className="mb-5 flex flex-wrap items-end justify-between gap-2 border-b border-slate-800/70 pb-3.5">
           <div className="flex items-center gap-3">
@@ -1089,52 +1116,6 @@ export const App: React.FC = () => {
         )}
       </main>
 
-      {/* Mobile Bottom Navigation Bar (Daumenfreundlich & immer sichtbar) */}
-      <nav className="fixed inset-x-0 bottom-0 z-40 border-t border-slate-800/90 bg-slate-950/95 backdrop-blur-md pb-safe md:hidden">
-        <div
-          className={`mx-auto grid max-w-lg ${
-            navTabs.length === 5 ? 'grid-cols-5' : 'grid-cols-4'
-          }`}
-        >
-          {navTabs.map((tab) => {
-            const meta = navMeta[tab];
-            const isActive = activeTab === tab;
-            const isSync = tab === 'sync';
-            return (
-              <button
-                key={tab}
-                type="button"
-                onClick={() => setActiveTab(tab)}
-                className={`relative flex flex-col items-center justify-center gap-0.5 py-2.5 text-[10px] font-semibold transition ${
-                  isActive
-                    ? isSync
-                      ? 'text-emerald-300'
-                      : 'text-indigo-300'
-                    : 'text-slate-400 active:text-white'
-                }`}
-              >
-                {isActive && (
-                  <span
-                    className={`absolute top-0 inset-x-3 h-0.5 rounded-full ${
-                      isSync ? 'bg-emerald-400' : 'bg-indigo-400'
-                    }`}
-                  />
-                )}
-                <span className="relative">
-                  {meta.icon}
-                  {isSync && pendingSyncCount > 0 && (
-                    <span className="absolute -right-2 -top-1.5 rounded-full bg-amber-400 px-1 text-[9px] font-bold leading-tight text-slate-950">
-                      {pendingSyncCount}
-                    </span>
-                  )}
-                </span>
-                <span>{meta.shortLabel}</span>
-              </button>
-            );
-          })}
-        </div>
-      </nav>
-
       {/* Modals & Toast */}
       <FlagModal
         target={flagTarget}
@@ -1180,7 +1161,7 @@ export const App: React.FC = () => {
       )}
 
       {toast && (
-        <div className="fixed bottom-20 right-4 z-50 rounded-xl border border-indigo-500/40 bg-slate-900 px-4 py-2.5 text-xs font-medium text-white shadow-xl md:bottom-5 md:right-5">
+        <div className="fixed bottom-5 right-4 z-50 rounded-xl border border-indigo-500/40 bg-slate-900 px-4 py-2.5 text-xs font-medium text-white shadow-xl md:right-5">
           {toast}
         </div>
       )}
