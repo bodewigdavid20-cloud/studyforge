@@ -193,6 +193,66 @@ function getConfiguredPwaUrl(): string {
   return (cfg.mobileSync?.pwaUrl || '').trim();
 }
 
+function buildObsidianFileIndex(): {
+  enabled: boolean;
+  vault: string;
+  prefix: string;
+  files: string[];
+} {
+  const cfg = readJsonSafe<{ materials?: { obsidianSemesterPath?: string } }>(CONFIG_FILE, {});
+  const semesterPath = (cfg.materials?.obsidianSemesterPath || '').trim();
+  if (!semesterPath || !fs.existsSync(semesterPath)) {
+    return { enabled: false, vault: '', prefix: '', files: [] };
+  }
+
+  // Vault-Root durch Aufsteigen nach ".obsidian" ermitteln (strikt Read-Only)
+  let vaultRoot = '';
+  let cur = path.resolve(semesterPath);
+  for (let i = 0; i < 8; i++) {
+    if (fs.existsSync(path.join(cur, '.obsidian'))) {
+      vaultRoot = cur;
+      break;
+    }
+    const parent = path.dirname(cur);
+    if (parent === cur) break;
+    cur = parent;
+  }
+
+  const vault = vaultRoot ? path.basename(vaultRoot) : '';
+  const prefix = vaultRoot
+    ? path.relative(vaultRoot, path.resolve(semesterPath)).split(path.sep).join('/')
+    : '';
+
+  // Ausschließlich .md-Dateien innerhalb von obsidianSemesterPath einsammeln (Read-Only)
+  const files: string[] = [];
+  const walk = (dir: string, rel: string) => {
+    let entries: fs.Dirent[];
+    try {
+      entries = fs.readdirSync(dir, { withFileTypes: true });
+    } catch {
+      return;
+    }
+    for (const entry of entries) {
+      if (entry.name.startsWith('.')) continue;
+      const full = path.join(dir, entry.name);
+      const nextRel = rel ? `${rel}/${entry.name}` : entry.name;
+      if (entry.isDirectory()) {
+        walk(full, nextRel);
+      } else if (entry.name.toLowerCase().endsWith('.md')) {
+        files.push(nextRel);
+      }
+    }
+  };
+  walk(path.resolve(semesterPath), '');
+
+  return {
+    enabled: Boolean(vault && files.length > 0),
+    vault,
+    prefix,
+    files,
+  };
+}
+
 function saveConfiguredPwaUrl(pwaUrl: string) {
   const cfg = readJsonSafe<Record<string, unknown>>(CONFIG_FILE, {});
   const mobileSync = (cfg.mobileSync as Record<string, unknown> | undefined) || {};
@@ -203,13 +263,16 @@ function saveConfiguredPwaUrl(pwaUrl: string) {
 function buildMobileBundle(opts: {
   quizIds?: string[];
   guideIds?: string[];
+  exerciseIds?: string[];
   pcOrigin?: string;
 }) {
   const full = loadFullWorkspaceState();
   const hasQuizFilter = Array.isArray(opts.quizIds);
   const hasGuideFilter = Array.isArray(opts.guideIds);
+  const hasExerciseFilter = Array.isArray(opts.exerciseIds);
   const quizSet = new Set(opts.quizIds || []);
   const guideSet = new Set(opts.guideIds || []);
+  const exerciseSet = new Set(opts.exerciseIds || []);
 
   const assets: Record<string, string> = {};
   const collectAsset = (moduleId: string, relPath?: string | null) => {
@@ -229,21 +292,27 @@ function buildMobileBundle(opts: {
     .map((mod) => {
       const quizzes = (mod.quizzes || []).filter((q) => !hasQuizFilter || quizSet.has(q.id));
       const guides = (mod.guides || []).filter((g) => !hasGuideFilter || guideSet.has(g.id));
+      const exercises = ((mod.exercises || []) as { id: string; image?: string | null }[]).filter(
+        (ex) => !hasExerciseFilter || exerciseSet.has(ex.id)
+      );
       for (const qz of quizzes) {
         for (const q of qz.questions || []) collectAsset(mod.id, q.image);
       }
       for (const gd of guides) {
         for (const sec of gd.sections || []) collectAsset(mod.id, sec.image);
       }
+      for (const ex of exercises) {
+        collectAsset(mod.id, ex.image);
+      }
       return {
         ...mod,
         cards: [],
-        exercises: [],
+        exercises,
         quizzes,
         guides,
       };
     })
-    .filter((mod) => mod.quizzes.length > 0 || mod.guides.length > 0);
+    .filter((mod) => mod.quizzes.length > 0 || mod.guides.length > 0 || mod.exercises.length > 0);
 
   return {
     version: 1,
@@ -255,7 +324,9 @@ function buildMobileBundle(opts: {
     progress: full.progress,
     discuss: full.discuss,
     review: full.review,
+    uxNotes: full.uxNotes,
     flags: full.flags,
+    analysis: full.analysis,
   };
 }
 
@@ -270,6 +341,16 @@ interface IncomingDelta {
     questionId: string;
     isCorrect: boolean;
     userAnswer: string;
+  }[];
+  exerciseEvents?: {
+    id: string;
+    timestamp: string;
+    moduleId: string;
+    topicId: string;
+    exerciseId: string;
+    subtaskId: string;
+    status: 'correct' | 'partial' | 'wrong';
+    answer: string;
   }[];
   quizHistory?: {
     id: string;
@@ -341,6 +422,21 @@ function mergeMobileDeltaIntoWorkspace(delta: IncomingDelta) {
         lastAnsweredAt: string;
       }
     >;
+    exerciseStats?: Record<
+      string,
+      {
+        moduleId: string;
+        topicId: string;
+        exerciseId: string;
+        attempts: number;
+        correct: number;
+        partial: number;
+        wrong: number;
+        lastStatus: 'correct' | 'partial' | 'wrong';
+        lastAnswer?: string;
+        lastAnsweredAt: string;
+      }
+    >;
     guideStates?: Record<string, { understood: boolean; lastVisitedAt: string }>;
     syncedEventIds?: string[];
     quizHistory: { id: string; [k: string]: unknown }[];
@@ -404,6 +500,44 @@ function mergeMobileDeltaIntoWorkspace(delta: IncomingDelta) {
       ...prevDay,
       questionsAnswered: prevDay.questionsAnswered + 1,
       questionsCorrect: prevDay.questionsCorrect + (ev.isCorrect ? 1 : 0),
+    };
+  }
+
+  // Exercise-Events zusammenführen
+  progress.exerciseStats = progress.exerciseStats || {};
+  let newExercises = 0;
+  for (const ev of delta.exerciseEvents || []) {
+    if (!ev.id || seenEvents.has(ev.id)) {
+      duplicateSkipped += 1;
+      continue;
+    }
+    seenEvents.add(ev.id);
+    newExercises += 1;
+
+    const prev = progress.exerciseStats[ev.subtaskId];
+    progress.exerciseStats[ev.subtaskId] = {
+      moduleId: ev.moduleId,
+      topicId: ev.topicId,
+      exerciseId: ev.exerciseId,
+      attempts: (prev?.attempts ?? 0) + 1,
+      correct: (prev?.correct ?? 0) + (ev.status === 'correct' ? 1 : 0),
+      partial: (prev?.partial ?? 0) + (ev.status === 'partial' ? 1 : 0),
+      wrong: (prev?.wrong ?? 0) + (ev.status === 'wrong' ? 1 : 0),
+      lastStatus: ev.status,
+      lastAnswer: ev.answer,
+      lastAnsweredAt: ev.timestamp || new Date().toISOString(),
+    };
+
+    const dayKey = (ev.timestamp || new Date().toISOString()).slice(0, 10);
+    const prevDay = progress.dailyActivity[dayKey] || {
+      cardsReviewed: 0,
+      questionsAnswered: 0,
+      questionsCorrect: 0,
+    };
+    progress.dailyActivity[dayKey] = {
+      ...prevDay,
+      questionsAnswered: prevDay.questionsAnswered + 1,
+      questionsCorrect: prevDay.questionsCorrect + (ev.status === 'correct' ? 1 : 0),
     };
   }
 
@@ -499,6 +633,7 @@ function mergeMobileDeltaIntoWorkspace(delta: IncomingDelta) {
 
   return {
     newAnswers,
+    newExercises,
     newQuizRuns,
     newGuides,
     newDiscuss,
@@ -528,6 +663,11 @@ function attachApiMiddleware(middlewares: {
 
     if (urlPath === '/api/state' && req.method === 'GET') {
       sendJson(res, 200, loadFullWorkspaceState());
+      return;
+    }
+
+    if (urlPath === '/api/obsidian-files' && req.method === 'GET') {
+      sendJson(res, 200, buildObsidianFileIndex());
       return;
     }
 
@@ -624,6 +764,7 @@ function attachApiMiddleware(middlewares: {
         const body = JSON.parse(await readBody(req)) as {
           quizIds?: string[];
           guideIds?: string[];
+          exerciseIds?: string[];
           pcOrigin?: string;
           pwaUrl?: string;
         };
@@ -635,6 +776,7 @@ function attachApiMiddleware(middlewares: {
         const bundle = buildMobileBundle({
           quizIds: body.quizIds,
           guideIds: body.guideIds,
+          exerciseIds: body.exerciseIds,
           pcOrigin,
         });
         const rawBytes = Buffer.byteLength(JSON.stringify(bundle), 'utf-8');
@@ -730,6 +872,7 @@ function attachApiMiddleware(middlewares: {
 
       const quizCount = pkg.bundle.modules.reduce((acc, m) => acc + (m.quizzes?.length || 0), 0);
       const guideCount = pkg.bundle.modules.reduce((acc, m) => acc + (m.guides?.length || 0), 0);
+      const exerciseCount = pkg.bundle.modules.reduce((acc, m) => acc + (m.exercises?.length || 0), 0);
 
       sendHtml(
         res,
@@ -752,7 +895,7 @@ function attachApiMiddleware(middlewares: {
 <body>
   <div class="card">
     <h2 style="margin:0 0 8px">StudyForge Paket bereit</h2>
-    <p class="muted">${quizCount} Bahn-Quiz(ze) &amp; ${guideCount} Erklärseite(n) über lokales WLAN geladen (${Math.round(pkg.encoded.length / 1024)} KB komprimiert).</p>
+    <p class="muted">${quizCount} Quiz(ze) · ${guideCount} Erklärseite(n) · ${exerciseCount} Übung(en) über lokales WLAN geladen (${Math.round(pkg.encoded.length / 1024)} KB komprimiert).</p>
     ${
       targetUrl
         ? `<p class="muted" id="msg">Öffne deine installierte StudyForge-PWA...</p>
@@ -832,6 +975,7 @@ function attachApiMiddleware(middlewares: {
         detailsEl.style.display = 'block';
         detailsEl.innerHTML =
           '<strong>' + s.newAnswers + '</strong> neue Antworten · ' +
+          '<strong>' + (s.newExercises || 0) + '</strong> Übungen · ' +
           '<strong>' + s.newQuizRuns + '</strong> Quiz-Durchläufe<br/>' +
           '<strong>' + s.newDiscuss + '</strong> Besprechen-Markierungen · ' +
           '<strong>' + s.newGuides + '</strong> Erklärseiten · ' +

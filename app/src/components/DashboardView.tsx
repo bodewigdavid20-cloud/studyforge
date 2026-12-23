@@ -1,4 +1,5 @@
 import React, { useMemo, useState } from 'react';
+import { SourceLink } from './SourceLink';
 import {
   Flame,
   AlertTriangle,
@@ -34,6 +35,10 @@ import {
 } from '../lib/learning';
 import { TrendChart } from './TrendChart';
 import { RichText } from './RichText';
+import {
+  QuestionDetailModal,
+  type QuestionDetailTarget,
+} from './QuestionDetailModal';
 
 export const DashboardView: React.FC<{
   modules: ModuleData[];
@@ -74,6 +79,54 @@ export const DashboardView: React.FC<{
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [uxDraft, setUxDraft] = useState<string>('');
   const [savingUx, setSavingUx] = useState<boolean>(false);
+  const [detailTarget, setDetailTarget] = useState<QuestionDetailTarget | null>(null);
+
+  const openItemDetail = (opts: {
+    itemType: string;
+    itemId: string;
+    moduleId: string;
+    topicId: string;
+    note?: string;
+    badgeText?: string;
+  }) => {
+    const mod = modules.find((m) => m.id === opts.moduleId);
+    const topic = mod?.topics.find((t) => t.id === opts.topicId);
+    const base = {
+      moduleId: opts.moduleId,
+      moduleTitle: mod?.shortTitle || mod?.title || opts.moduleId,
+      topicId: opts.topicId,
+      topicTitle: topic?.title || opts.topicId,
+      itemId: opts.itemId,
+      note: opts.note,
+      badgeText: opts.badgeText,
+    };
+
+    if (opts.itemType === 'exercise') {
+      const exercise = mod?.exercises?.find((ex) => ex.id === opts.itemId);
+      setDetailTarget({ ...base, kind: 'exercise', exercise });
+      return;
+    }
+    if (opts.itemType === 'guide') {
+      const guide = mod?.guides?.find((g) => g.id === opts.itemId);
+      setDetailTarget({ ...base, kind: 'guide', guide });
+      return;
+    }
+
+    let foundQuestion = undefined;
+    for (const qz of mod?.quizzes ?? []) {
+      const q = qz.questions.find((item) => item.id === opts.itemId);
+      if (q) {
+        foundQuestion = q;
+        break;
+      }
+    }
+    setDetailTarget({
+      ...base,
+      kind: 'question',
+      question: foundQuestion,
+      stat: progress.questionStats?.[opts.itemId],
+    });
+  };
 
   const copyPrompt = (key: string, text: string) => {
     navigator.clipboard.writeText(text);
@@ -172,13 +225,16 @@ export const DashboardView: React.FC<{
     <div className="space-y-6">
       {/* Modul-Schnellfilter */}
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
+          <span className="mr-1 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+            Fach:
+          </span>
           <button
             type="button"
             onClick={() => setModuleFilter('all')}
-            className={`rounded-xl px-3.5 py-2 text-xs font-semibold transition ${
+            className={`rounded-xl px-3 py-1.5 text-xs font-semibold transition ${
               moduleFilter === 'all'
-                ? 'bg-indigo-600 text-white shadow'
+                ? 'bg-indigo-600 text-white shadow shadow-indigo-600/25 ring-1 ring-indigo-400/50'
                 : 'border border-slate-800 bg-slate-900 text-slate-300 hover:bg-slate-800'
             }`}
           >
@@ -189,9 +245,9 @@ export const DashboardView: React.FC<{
               key={m.id}
               type="button"
               onClick={() => setModuleFilter(m.id)}
-              className={`rounded-xl px-3.5 py-2 text-xs font-semibold transition ${
+              className={`rounded-xl px-3 py-1.5 text-xs font-semibold transition ${
                 moduleFilter === m.id
-                  ? 'bg-indigo-600 text-white shadow'
+                  ? 'bg-indigo-600 text-white shadow shadow-indigo-600/25 ring-1 ring-indigo-400/50'
                   : 'border border-slate-800 bg-slate-900 text-slate-300 hover:bg-slate-800'
               }`}
             >
@@ -223,91 +279,114 @@ export const DashboardView: React.FC<{
         )}
       </div>
 
-      {/* 4 KPI-Karten */}
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <div className="rounded-2xl border border-slate-800 bg-slate-900/80 p-5">
-          <div className="flex items-center justify-between text-xs text-slate-400">
-            <span>Beherrschung (Ø aktive Themen)</span>
-            <Target className="h-4 w-4 text-emerald-400" />
-          </div>
-          <div className="mt-2 text-3xl font-bold text-white">{overallMastery}%</div>
-          <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-slate-800">
-            <div
-              className={`h-full transition-all ${
-                overallMastery >= 75
-                  ? 'bg-emerald-500'
-                  : overallMastery >= 45
-                  ? 'bg-amber-500'
-                  : 'bg-rose-500'
-              }`}
-              style={{ width: `${overallMastery}%` }}
-            />
-          </div>
+      {/* 1. Wichtigste Kennzahlen (KPI-Hierarchie) */}
+      <div className="space-y-2">
+        <div className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+          <span className="h-1.5 w-1.5 rounded-full bg-indigo-400" />
+          Überblick &amp; akuter Fokus
         </div>
-
-        <div className="flex flex-col justify-between rounded-2xl border border-slate-800 bg-slate-900/80 p-5">
-          <div className="flex items-center justify-between text-xs text-slate-400">
-            <span>Erklärseiten &amp; Grafiken</span>
-            <BookOpen className="h-4 w-4 text-indigo-400" />
-          </div>
-          <div className="mt-2 flex items-baseline justify-between">
-            <div>
-              <span className="text-3xl font-bold text-white">{guideOverview.total}</span>
-              <span className="ml-2 text-xs text-slate-400">({guideOverview.understood} verstanden)</span>
+        <div className="grid gap-3.5 sm:grid-cols-2 lg:grid-cols-4">
+          <div className="rounded-2xl border border-indigo-500/35 bg-gradient-to-br from-slate-900 to-indigo-950/35 p-5 shadow-sm">
+            <div className="flex items-center justify-between text-xs font-medium text-indigo-200/80">
+              <span>Beherrschung (Ø aktiv)</span>
+              <Target className="h-4 w-4 text-emerald-400" />
             </div>
-            <button
-              type="button"
-              onClick={() => onOpenGuides(moduleFilter === 'all' ? undefined : moduleFilter)}
-              className="rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-indigo-500"
-            >
-              Öffnen →
-            </button>
+            <div className="mt-2 text-3xl font-extrabold tracking-tight text-white">{overallMastery}%</div>
+            <div className="mt-2.5 h-2 w-full overflow-hidden rounded-full bg-slate-800">
+              <div
+                className={`h-full transition-all ${
+                  overallMastery >= 75
+                    ? 'bg-emerald-500'
+                    : overallMastery >= 45
+                    ? 'bg-amber-500'
+                    : 'bg-rose-500'
+                }`}
+                style={{ width: `${overallMastery}%` }}
+              />
+            </div>
           </div>
-        </div>
 
-        <div className="flex flex-col justify-between rounded-2xl border border-slate-800 bg-slate-900/80 p-5">
-          <div className="flex items-center justify-between text-xs text-slate-400">
-            <span>Klausur-Fokus (Hoch & &lt;75%)</span>
-            <Flame className="h-4 w-4 text-rose-400" />
-          </div>
-          <div className="mt-2 flex items-baseline justify-between">
-            <span className="text-3xl font-bold text-white">{criticalCount}</span>
-            <button
-              type="button"
-              onClick={() => setOnlyCritical((v) => !v)}
-              className={`rounded-lg px-2.5 py-1 text-xs font-medium transition ${
-                onlyCritical
-                  ? 'bg-rose-500/20 text-rose-300 border border-rose-500/40'
-                  : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
-              }`}
-            >
-              {onlyCritical ? 'Filter aktiv' : 'Filtern'}
-            </button>
-          </div>
-        </div>
-
-        <div className="flex flex-col justify-between rounded-2xl border border-slate-800 bg-slate-900/80 p-5">
-          <div className="flex items-center justify-between text-xs text-slate-400">
-            <span>Meine Problemfragen</span>
-            <AlertTriangle className="h-4 w-4 text-amber-400" />
-          </div>
-          <div className="mt-2 flex items-baseline justify-between">
-            <span className="text-3xl font-bold text-white">{problemItems.length}</span>
-            {problemItems.length > 0 && (
+          <div
+            className={`flex flex-col justify-between rounded-2xl border p-5 ${
+              criticalCount > 0
+                ? 'border-rose-500/35 bg-rose-950/15'
+                : 'border-slate-800 bg-slate-900/80'
+            }`}
+          >
+            <div className="flex items-center justify-between text-xs text-slate-400">
+              <span>Klausur-Fokus (Hoch &amp; &lt;75%)</span>
+              <Flame className="h-4 w-4 text-rose-400" />
+            </div>
+            <div className="mt-2 flex items-baseline justify-between">
+              <span className="text-3xl font-bold text-white">{criticalCount}</span>
               <button
                 type="button"
-                onClick={() => onStartProblemsQuiz(moduleFilter)}
-                className="rounded-lg bg-amber-500 px-3 py-1.5 text-xs font-semibold text-slate-950 hover:bg-amber-400"
+                onClick={() => setOnlyCritical((v) => !v)}
+                className={`rounded-lg px-2.5 py-1 text-xs font-medium transition ${
+                  onlyCritical
+                    ? 'bg-rose-500/20 text-rose-300 border border-rose-500/40'
+                    : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
+                }`}
               >
-                Nachüben →
+                {onlyCritical ? 'Filter aktiv' : 'Filtern'}
               </button>
-            )}
+            </div>
+          </div>
+
+          <div
+            className={`flex flex-col justify-between rounded-2xl border p-5 ${
+              problemItems.length > 0
+                ? 'border-amber-500/35 bg-amber-950/15'
+                : 'border-slate-800 bg-slate-900/80'
+            }`}
+          >
+            <div className="flex items-center justify-between text-xs text-slate-400">
+              <span>Meine Problemfragen</span>
+              <AlertTriangle className="h-4 w-4 text-amber-400" />
+            </div>
+            <div className="mt-2 flex items-baseline justify-between">
+              <span className="text-3xl font-bold text-white">{problemItems.length}</span>
+              {problemItems.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => onStartProblemsQuiz(moduleFilter)}
+                  className="rounded-lg bg-amber-500 px-3 py-1.5 text-xs font-semibold text-slate-950 hover:bg-amber-400"
+                >
+                  Nachüben →
+                </button>
+              )}
+            </div>
+          </div>
+
+          <div className="flex flex-col justify-between rounded-2xl border border-slate-800 bg-slate-900/80 p-5">
+            <div className="flex items-center justify-between text-xs text-slate-400">
+              <span>Erklärseiten &amp; Grafiken</span>
+              <BookOpen className="h-4 w-4 text-indigo-400" />
+            </div>
+            <div className="mt-2 flex items-baseline justify-between">
+              <div>
+                <span className="text-3xl font-bold text-white">{guideOverview.total}</span>
+                <span className="ml-2 text-xs text-slate-400">({guideOverview.understood} verstanden)</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => onOpenGuides(moduleFilter === 'all' ? undefined : moduleFilter)}
+                className="rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-indigo-500"
+              >
+                Öffnen →
+              </button>
+            </div>
           </div>
         </div>
       </div>
 
-      {/* Hauptbereich: KI-Coach + Verlaufskurve */}
-      <div className="grid gap-6 lg:grid-cols-12">
+      {/* 2. Hauptbereich: KI-Coach + Verlaufskurve */}
+      <div className="space-y-2">
+        <div className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+          <span className="h-1.5 w-1.5 rounded-full bg-indigo-400" />
+          Nächste Schritte &amp; Verlauf
+        </div>
+        <div className="grid gap-6 lg:grid-cols-12">
         {/* KI-Lernstand-Analyse Box */}
         <div className="lg:col-span-7 rounded-2xl border border-indigo-500/25 bg-gradient-to-br from-slate-900 via-slate-900 to-indigo-950/30 p-6">
           <div className="flex flex-wrap items-center justify-between gap-2">
@@ -455,10 +534,16 @@ export const DashboardView: React.FC<{
             </div>
           )}
         </div>
+        </div>
       </div>
 
-      {/* Themen-Ampel & Klausur-Priorität */}
-      <div className="rounded-2xl border border-slate-800 bg-slate-900/80 p-6">
+      {/* 3. Themen-Ampel & Klausur-Priorität */}
+      <div className="space-y-2">
+        <div className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+          <span className="h-1.5 w-1.5 rounded-full bg-slate-500" />
+          Details nach Themen
+        </div>
+        <div className="rounded-2xl border border-slate-800 bg-slate-900/80 p-5 sm:p-6">
         <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
           <div>
             <h3 className="text-lg font-bold text-white">Themen-Ampel & Klausur-Priorität</h3>
@@ -594,6 +679,7 @@ export const DashboardView: React.FC<{
             </div>
           ))}
         </div>
+        </div>
       </div>
 
       {/* Zum Wiederholen vorgemerkt */}
@@ -628,7 +714,28 @@ export const DashboardView: React.FC<{
                 return (
                   <div
                     key={r.id}
-                    className="flex items-start justify-between gap-3 rounded-xl border border-slate-800 bg-slate-950/60 p-3 text-sm"
+                    role="button"
+                    tabIndex={0}
+                    onClick={() =>
+                      openItemDetail({
+                        itemType: r.itemType,
+                        itemId: r.itemId,
+                        moduleId: r.moduleId,
+                        topicId: r.topicId,
+                      })
+                    }
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        openItemDetail({
+                          itemType: r.itemType,
+                          itemId: r.itemId,
+                          moduleId: r.moduleId,
+                          topicId: r.topicId,
+                        });
+                      }
+                    }}
+                    className="flex cursor-pointer items-start justify-between gap-3 rounded-xl border border-slate-800 bg-slate-950/60 p-3 text-sm transition hover:border-violet-500/50 hover:bg-slate-900"
                   >
                     <div className="min-w-0">
                       <div className="mb-1 flex flex-wrap items-center gap-2 text-[11px]">
@@ -648,7 +755,10 @@ export const DashboardView: React.FC<{
                     </div>
                     <button
                       type="button"
-                      onClick={() => onRemoveReview(r.id)}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onRemoveReview(r.id);
+                      }}
                       className="shrink-0 rounded-lg border border-slate-700 px-2.5 py-1 text-xs text-slate-300 hover:bg-slate-800"
                     >
                       Entfernen
@@ -768,7 +878,30 @@ export const DashboardView: React.FC<{
                 return (
                   <div
                     key={d.id}
-                    className="flex items-start justify-between gap-3 rounded-xl border border-slate-800 bg-slate-950/60 p-3 text-sm"
+                    role="button"
+                    tabIndex={0}
+                    onClick={() =>
+                      openItemDetail({
+                        itemType: d.itemType,
+                        itemId: d.itemId,
+                        moduleId: d.moduleId,
+                        topicId: d.topicId,
+                        note: d.note,
+                      })
+                    }
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        openItemDetail({
+                          itemType: d.itemType,
+                          itemId: d.itemId,
+                          moduleId: d.moduleId,
+                          topicId: d.topicId,
+                          note: d.note,
+                        });
+                      }
+                    }}
+                    className="flex cursor-pointer items-start justify-between gap-3 rounded-xl border border-slate-800 bg-slate-950/60 p-3 text-sm transition hover:border-sky-500/50 hover:bg-slate-900"
                   >
                     <div className="min-w-0">
                       <div className="mb-1 flex flex-wrap items-center gap-2 text-[11px]">
@@ -796,7 +929,10 @@ export const DashboardView: React.FC<{
                     </div>
                     <button
                       type="button"
-                      onClick={() => onRemoveDiscuss(d.id)}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onRemoveDiscuss(d.id);
+                      }}
                       className="shrink-0 rounded-lg border border-slate-700 px-2.5 py-1 text-xs text-slate-300 hover:bg-slate-800"
                     >
                       Entfernen
@@ -834,7 +970,38 @@ export const DashboardView: React.FC<{
             {(showAllProblems ? problemItems : problemItems.slice(0, 4)).map((item) => (
               <div
                 key={item.question.id}
-                className="rounded-xl border border-slate-800 bg-slate-950/60 p-3.5 text-sm"
+                role="button"
+                tabIndex={0}
+                onClick={() =>
+                  setDetailTarget({
+                    kind: 'question',
+                    moduleId: item.moduleId,
+                    moduleTitle: item.moduleTitle,
+                    topicId: item.question.topicId,
+                    topicTitle: item.topicTitle,
+                    itemId: item.question.id,
+                    question: item.question,
+                    stat: progress.questionStats?.[item.question.id],
+                    badgeText: `${item.wrongCount}× falsch (${item.attempts} Versuche)`,
+                  })
+                }
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    setDetailTarget({
+                      kind: 'question',
+                      moduleId: item.moduleId,
+                      moduleTitle: item.moduleTitle,
+                      topicId: item.question.topicId,
+                      topicTitle: item.topicTitle,
+                      itemId: item.question.id,
+                      question: item.question,
+                      stat: progress.questionStats?.[item.question.id],
+                      badgeText: `${item.wrongCount}× falsch (${item.attempts} Versuche)`,
+                    });
+                  }
+                }}
+                className="cursor-pointer rounded-xl border border-slate-800 bg-slate-950/60 p-3.5 text-sm transition hover:border-amber-500/50 hover:bg-slate-900"
               >
                 <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2 text-xs">
                   <div className="flex items-center gap-2">
@@ -843,8 +1010,9 @@ export const DashboardView: React.FC<{
                     </span>
                     <span className="text-slate-400">{item.topicTitle}</span>
                   </div>
-                  <span className="text-rose-300">
-                    {item.wrongCount}× falsch ({item.attempts} Versuche) · Quelle: {item.question.source}
+                  <span className="text-rose-300" onClick={(e) => e.stopPropagation()}>
+                    {item.wrongCount}× falsch ({item.attempts} Versuche) ·{' '}
+                    <SourceLink prefix="Quelle: " source={item.question.source} />
                   </span>
                 </div>
                 <div className="text-slate-200">
@@ -873,6 +1041,11 @@ export const DashboardView: React.FC<{
           )}
         </div>
       )}
+      <QuestionDetailModal
+        target={detailTarget}
+        onClose={() => setDetailTarget(null)}
+        onOpenGuides={onOpenGuides}
+      />
     </div>
   );
 };

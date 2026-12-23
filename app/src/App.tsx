@@ -55,7 +55,7 @@ export const App: React.FC = () => {
   const [state, setState] = useState<WorkspaceState | null>(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
-  const [activeTab, setActiveTab] = useState<ActiveTab>(IS_PWA_BUILD ? 'quizzes' : 'dashboard');
+  const [activeTab, setActiveTab] = useState<ActiveTab>('dashboard');
 
   const [guidePreset, setGuidePreset] = useState<GuideStartPreset | null>(null);
   const [quizPreset, setQuizPreset] = useState<QuizStartPreset | null>(null);
@@ -124,7 +124,10 @@ export const App: React.FC = () => {
             await saveMobileRecord(rec);
             const qCount = bundle.modules.reduce((acc, m) => acc + m.quizzes.length, 0);
             const gCount = bundle.modules.reduce((acc, m) => acc + (m.guides?.length ?? 0), 0);
-            showToast(`Offline gespeichert: ${qCount} Bahn-Quiz(ze) & ${gCount} Erklärseite(n)!`);
+            const eCount = bundle.modules.reduce((acc, m) => acc + (m.exercises?.length ?? 0), 0);
+            showToast(
+              `Offline gespeichert: ${qCount} Quiz(ze), ${gCount} Erklärseite(n) & ${eCount} Übung(en)!`
+            );
           }
 
           if (importEncoded || syncedTs) {
@@ -135,8 +138,8 @@ export const App: React.FC = () => {
           if (rec) {
             setInlineAssets(rec.assets);
             setState(rec.workspace);
-            if (activeTab === 'dashboard' || activeTab === 'exercises') {
-              setActiveTab('quizzes');
+            if (activeTab === 'sync') {
+              setActiveTab('dashboard');
             }
           } else {
             setState(null);
@@ -171,7 +174,7 @@ export const App: React.FC = () => {
         if (rec) {
           setInlineAssets(rec.assets);
           setState(rec.workspace);
-          setActiveTab('quizzes');
+          setActiveTab('dashboard');
         } else {
           setActiveTab('sync');
         }
@@ -389,7 +392,31 @@ export const App: React.FC = () => {
         },
       },
     };
-    await persistProgress(nextProgress);
+    const nowIso = new Date().toISOString();
+    if (isMobileOffline && mobileRecord) {
+      await commitMobileRecord({
+        ...mobileRecord,
+        workspace: { ...mobileRecord.workspace, progress: nextProgress },
+        pendingDelta: {
+          ...mobileRecord.pendingDelta,
+          exerciseEvents: [
+            ...(mobileRecord.pendingDelta.exerciseEvents ?? []),
+            {
+              id: `ex-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+              timestamp: nowIso,
+              moduleId,
+              topicId: exercise.topicId,
+              exerciseId: exercise.id,
+              subtaskId: subtask.id,
+              status,
+              answer,
+            },
+          ],
+        },
+      });
+    } else {
+      await persistProgress(nextProgress);
+    }
   };
 
   const handleSubmitFlag = async (target: FlagTarget, reason: string, note: string) => {
@@ -536,7 +563,27 @@ export const App: React.FC = () => {
 
   const handleRemoveDiscuss = async (id: string) => {
     if (!state) return;
-    await persistDiscuss({ items: (state.discuss?.items ?? []).filter((i) => i.id !== id) });
+    const targetItem = (state.discuss?.items ?? []).find((i) => i.id === id);
+    const nextDiscuss = { items: (state.discuss?.items ?? []).filter((i) => i.id !== id) };
+    if (isMobileOffline && mobileRecord) {
+      await commitMobileRecord({
+        ...mobileRecord,
+        workspace: { ...mobileRecord.workspace, discuss: nextDiscuss },
+        pendingDelta: {
+          ...mobileRecord.pendingDelta,
+          discussAdds: targetItem
+            ? mobileRecord.pendingDelta.discussAdds.filter((d) => d.itemId !== targetItem.itemId)
+            : mobileRecord.pendingDelta.discussAdds,
+          discussRemovedItemIds: targetItem
+            ? Array.from(
+                new Set([...mobileRecord.pendingDelta.discussRemovedItemIds, targetItem.itemId])
+              )
+            : mobileRecord.pendingDelta.discussRemovedItemIds,
+        },
+      });
+    } else {
+      await persistDiscuss(nextDiscuss);
+    }
   };
 
   const persistReview = async (next: NonNullable<WorkspaceState['review']>) => {
@@ -609,7 +656,32 @@ export const App: React.FC = () => {
 
   const handleRemoveReview = async (id: string) => {
     if (!state) return;
-    await persistReview({ items: (state.review?.items ?? []).filter((i) => i.id !== id) });
+    const targetItem = (state.review?.items ?? []).find((i) => i.id === id);
+    const nextReview = { items: (state.review?.items ?? []).filter((i) => i.id !== id) };
+    if (isMobileOffline && mobileRecord) {
+      await commitMobileRecord({
+        ...mobileRecord,
+        workspace: { ...mobileRecord.workspace, review: nextReview },
+        pendingDelta: {
+          ...mobileRecord.pendingDelta,
+          reviewAdds: targetItem
+            ? (mobileRecord.pendingDelta.reviewAdds ?? []).filter(
+                (r) => r.itemId !== targetItem.itemId
+              )
+            : mobileRecord.pendingDelta.reviewAdds,
+          reviewRemovedItemIds: targetItem
+            ? Array.from(
+                new Set([
+                  ...(mobileRecord.pendingDelta.reviewRemovedItemIds ?? []),
+                  targetItem.itemId,
+                ])
+              )
+            : mobileRecord.pendingDelta.reviewRemovedItemIds,
+        },
+      });
+    } else {
+      await persistReview(nextReview);
+    }
   };
 
   const handleAddUxNote = async (text: string) => {
@@ -646,7 +718,16 @@ export const App: React.FC = () => {
     if (!state) return;
     const nextUxNotes = { notes: (state.uxNotes?.notes ?? []).filter((n) => n.id !== id) };
     setState((prev) => (prev ? { ...prev, uxNotes: nextUxNotes } : prev));
-    if (!isMobileOffline) {
+    if (isMobileOffline && mobileRecord) {
+      await commitMobileRecord({
+        ...mobileRecord,
+        workspace: { ...mobileRecord.workspace, uxNotes: nextUxNotes },
+        pendingDelta: {
+          ...mobileRecord.pendingDelta,
+          uxNoteAdds: (mobileRecord.pendingDelta.uxNoteAdds ?? []).filter((n) => n.id !== id),
+        },
+      });
+    } else {
       await fetch('/api/ux-notes', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -673,6 +754,48 @@ export const App: React.FC = () => {
 
   const pendingSyncCount = mobileRecord ? countPendingChanges(mobileRecord.pendingDelta) : 0;
 
+  const navMeta: Record<
+    ActiveTab,
+    { label: string; shortLabel: string; subtitle: string; icon: React.ReactNode }
+  > = {
+    dashboard: {
+      label: 'Dashboard',
+      shortLabel: 'Home',
+      subtitle: 'Dein Lernstand, Klausur-Prioritäten und offene Themen auf einen Blick.',
+      icon: <LayoutDashboard className="h-4 w-4" />,
+    },
+    quizzes: {
+      label: 'Bahn-Quiz',
+      shortLabel: 'Quizze',
+      subtitle: 'Schnelle MC- und Wahr/Falsch-Fragen – komplett im Kopf lösbar.',
+      icon: <CheckSquare className="h-4 w-4" />,
+    },
+    guides: {
+      label: 'Erklärseiten',
+      shortLabel: 'Guides',
+      subtitle: 'Anschauliche Zusammenfassungen, Grafiken und interaktive Simulationen.',
+      icon: <BookOpen className="h-4 w-4" />,
+    },
+    exercises: {
+      label: 'Übungen',
+      shortLabel: 'Übungen',
+      subtitle: 'Klausurnahe, mehrteilige Aufgaben (a, b, c) mit Musterlösung.',
+      icon: <PenLine className="h-4 w-4" />,
+    },
+    sync: {
+      label: 'PC-Sync',
+      shortLabel: 'Sync',
+      subtitle: 'Offline-Paket laden und deinen Lernfortschritt mit dem PC abgleichen.',
+      icon: <Wifi className="h-4 w-4" />,
+    },
+  };
+
+  const navTabs: ActiveTab[] = isMobileOffline
+    ? ['dashboard', 'quizzes', 'guides', 'exercises', 'sync']
+    : ['dashboard', 'quizzes', 'guides', 'exercises'];
+
+  const currentMeta = navMeta[activeTab];
+
   if (loading) {
     return (
       <div className="flex min-h-screen items-center justify-center bg-slate-950 text-slate-300">
@@ -683,111 +806,66 @@ export const App: React.FC = () => {
 
   return (
     <div className="min-h-screen bg-slate-950 text-slate-100">
-      {/* Top Navigation */}
+      {/* Top Header */}
       <header className="sticky top-0 z-30 border-b border-slate-800/80 bg-slate-950/90 backdrop-blur-md">
-        <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-2.5 px-3 sm:px-4 py-3">
-          <div className="flex items-center gap-2.5">
-            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-indigo-600 text-white shadow-lg shadow-indigo-600/25">
+        <div className="mx-auto flex max-w-6xl items-center justify-between gap-3 px-3 sm:px-4 py-2.5 sm:py-3">
+          {/* Brand + aktueller Bereich (auf Handy kompakt sichtbar) */}
+          <div className="flex min-w-0 items-center gap-2.5">
+            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-indigo-600 text-white shadow-lg shadow-indigo-600/25">
               <GraduationCap className="h-5 w-5" />
             </div>
-            <div>
-              <span className="text-base font-bold tracking-tight text-white">StudyForge</span>
-              {isMobileOffline ? (
-                <span className="ml-2 rounded-md border border-emerald-500/30 bg-emerald-500/10 px-2 py-0.5 text-[10px] font-semibold text-emerald-300">
-                  Offline-Handy
+            <div className="min-w-0">
+              <div className="flex items-center gap-2">
+                <span className="text-base font-bold tracking-tight text-white">StudyForge</span>
+                <span className="text-slate-600 md:hidden">/</span>
+                <span className="truncate text-sm font-semibold text-indigo-300 md:hidden">
+                  {currentMeta.label}
                 </span>
-              ) : (
-                <span className="ml-2 hidden rounded-md border border-slate-800 bg-slate-900 px-2 py-0.5 text-[10px] font-medium text-slate-400 sm:inline">
-                  Mathe · E-Technik · Informatik
-                </span>
-              )}
+              </div>
+              <div className="hidden text-[11px] text-slate-400 md:block">
+                {isMobileOffline ? 'Offline-App · voller Umfang' : 'Mathe · E-Technik · Informatik'}
+              </div>
             </div>
           </div>
 
-          <nav className="flex items-center gap-1 rounded-xl border border-slate-800 bg-slate-900/90 p-1">
-            {!isMobileOffline && (
-              <button
-                type="button"
-                onClick={() => setActiveTab('dashboard')}
-                className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
-                  activeTab === 'dashboard'
-                    ? 'bg-indigo-600 text-white shadow'
-                    : 'text-slate-400 hover:text-white'
-                }`}
-              >
-                <LayoutDashboard className="h-3.5 w-3.5" />
-                Dashboard
-              </button>
-            )}
-
-            <button
-              type="button"
-              onClick={() => setActiveTab('quizzes')}
-              className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
-                activeTab === 'quizzes'
-                  ? 'bg-indigo-600 text-white shadow'
-                  : 'text-slate-400 hover:text-white'
-              }`}
-            >
-              <CheckSquare className="h-3.5 w-3.5" />
-              Bahn-Quiz
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setActiveTab('guides')}
-              className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
-                activeTab === 'guides'
-                  ? 'bg-indigo-600 text-white shadow'
-                  : 'text-slate-400 hover:text-white'
-              }`}
-            >
-              <BookOpen className="h-3.5 w-3.5" />
-              Erklärseiten
-            </button>
-
-            {!isMobileOffline && (
-              <button
-                type="button"
-                onClick={() => setActiveTab('exercises')}
-                className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
-                  activeTab === 'exercises'
-                    ? 'bg-indigo-600 text-white shadow'
-                    : 'text-slate-400 hover:text-white'
-                }`}
-              >
-                <PenLine className="h-3.5 w-3.5" />
-                Übungen
-              </button>
-            )}
-
-            {isMobileOffline && (
-              <button
-                type="button"
-                onClick={() => setActiveTab('sync')}
-                className={`relative inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
-                  activeTab === 'sync'
-                    ? 'bg-emerald-600 text-white shadow'
-                    : 'text-slate-300 hover:text-white'
-                }`}
-              >
-                <Wifi className="h-3.5 w-3.5" />
-                PC-Sync
-                {pendingSyncCount > 0 && (
-                  <span className="ml-0.5 rounded-full bg-amber-400 px-1.5 py-0.2 text-[10px] font-bold text-slate-950">
-                    {pendingSyncCount}
-                  </span>
-                )}
-              </button>
-            )}
+          {/* Desktop Navigation (einzeilig, klar hervorgehoben) */}
+          <nav className="hidden items-center gap-1 rounded-xl border border-slate-800 bg-slate-900/90 p-1 md:flex">
+            {navTabs.map((tab) => {
+              const meta = navMeta[tab];
+              const isActive = activeTab === tab;
+              const isSync = tab === 'sync';
+              return (
+                <button
+                  key={tab}
+                  type="button"
+                  onClick={() => setActiveTab(tab)}
+                  className={`relative inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
+                    isActive
+                      ? isSync
+                        ? 'bg-emerald-600 text-white shadow shadow-emerald-600/30'
+                        : 'bg-indigo-600 text-white shadow shadow-indigo-600/30'
+                      : 'text-slate-400 hover:bg-slate-800/70 hover:text-white'
+                  }`}
+                >
+                  {meta.icon}
+                  {meta.label}
+                  {isSync && pendingSyncCount > 0 && (
+                    <span className="ml-0.5 rounded-full bg-amber-400 px-1.5 text-[10px] font-bold text-slate-950">
+                      {pendingSyncCount}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
           </nav>
 
-          {!isMobileOffline && (
-            <div className="flex items-center gap-2">
+          {/* Utility Actions (rechts) */}
+          {!isMobileOffline ? (
+            <div className="flex items-center gap-1.5 sm:gap-2">
               <button
                 type="button"
                 onClick={() => setSyncModalOpen(true)}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-500/40 bg-emerald-500/10 px-3 py-1.5 text-xs font-semibold text-emerald-300 hover:bg-emerald-500/20"
+                className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-500/40 bg-emerald-500/10 px-2.5 sm:px-3 py-1.5 text-xs font-semibold text-emerald-300 hover:bg-emerald-500/20"
               >
                 <Smartphone className="h-3.5 w-3.5" />
                 <span className="hidden sm:inline">Handy-Sync</span>
@@ -795,10 +873,10 @@ export const App: React.FC = () => {
               <button
                 type="button"
                 onClick={() => setShortcutsOpen(true)}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-slate-800 bg-slate-900 px-3 py-1.5 text-xs font-medium text-slate-300 hover:border-indigo-500/40 hover:text-white"
+                className="inline-flex items-center gap-1.5 rounded-xl border border-slate-800 bg-slate-900 px-2.5 sm:px-3 py-1.5 text-xs font-medium text-slate-300 hover:border-indigo-500/40 hover:text-white"
               >
                 <Terminal className="h-3.5 w-3.5 text-indigo-400" />
-                <span className="hidden md:inline">Chat-Befehle</span>
+                <span className="hidden lg:inline">Chat-Befehle</span>
               </button>
               <button
                 type="button"
@@ -809,43 +887,104 @@ export const App: React.FC = () => {
                 <RefreshCw className={`h-3.5 w-3.5 ${refreshing ? 'animate-spin text-indigo-400' : ''}`} />
               </button>
             </div>
+          ) : (
+            <button
+              type="button"
+              onClick={() => setActiveTab('sync')}
+              className={`inline-flex items-center gap-1.5 rounded-xl border px-2.5 py-1.5 text-[11px] font-semibold transition md:hidden ${
+                pendingSyncCount > 0
+                  ? 'border-amber-500/40 bg-amber-500/15 text-amber-200'
+                  : 'border-emerald-500/30 bg-emerald-500/10 text-emerald-300'
+              }`}
+            >
+              <Wifi className="h-3.5 w-3.5" />
+              {pendingSyncCount > 0 ? `${pendingSyncCount} offen` : 'Offline'}
+            </button>
           )}
         </div>
       </header>
 
       {/* Main Content */}
-      <main className="mx-auto max-w-6xl px-3 sm:px-4 py-5 sm:py-6">
-        {!isMobileOffline && activeTab === 'dashboard' && state && (
-          <DashboardView
-            modules={state.modules}
-            progress={state.progress}
-            flags={state.flags}
-            analysis={state.analysis}
-            discuss={state.discuss ?? { items: [] }}
-            review={state.review ?? { items: [] }}
-            uxNotes={state.uxNotes ?? { notes: [] }}
-            onRemoveDiscuss={handleRemoveDiscuss}
-            onRemoveReview={handleRemoveReview}
-            onAddUxNote={handleAddUxNote}
-            onRemoveUxNote={handleRemoveUxNote}
-            onOpenGuides={(moduleId, topicId) => {
-              setGuidePreset({ moduleId, topicId });
-              setActiveTab('guides');
-            }}
-            onStartProblemsQuiz={(moduleId) => {
-              setQuizPreset({ mode: 'problems', moduleId });
-              setActiveTab('quizzes');
-            }}
-            onStartReviewQuiz={(moduleId) => {
-              setQuizPreset({ mode: 'review', moduleId });
-              setActiveTab('quizzes');
-            }}
-            onStartQuizById={(quizId) => {
-              setQuizPreset({ mode: 'quiz', quizId });
-              setActiveTab('quizzes');
-            }}
-          />
-        )}
+      <main className="mx-auto max-w-6xl px-3 sm:px-4 pt-4 sm:pt-6 pb-24 md:pb-8">
+        {/* Klarer Seiten-Header ("Wo bin ich gerade?") */}
+        <div className="mb-5 flex flex-wrap items-end justify-between gap-2 border-b border-slate-800/70 pb-3.5">
+          <div className="flex items-center gap-3">
+            <div
+              className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border ${
+                activeTab === 'sync'
+                  ? 'border-emerald-500/30 bg-emerald-500/15 text-emerald-300'
+                  : 'border-indigo-500/30 bg-indigo-500/15 text-indigo-300'
+              }`}
+            >
+              {currentMeta.icon}
+            </div>
+            <div>
+              <h1 className="text-lg sm:text-xl font-bold tracking-tight text-white">
+                {currentMeta.label}
+              </h1>
+              <p className="text-xs text-slate-400">{currentMeta.subtitle}</p>
+            </div>
+          </div>
+          <span
+            className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-medium ${
+              isMobileOffline
+                ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-300'
+                : 'border-slate-700 bg-slate-900 text-slate-300'
+            }`}
+          >
+            <span
+              className={`h-1.5 w-1.5 rounded-full ${
+                isMobileOffline ? 'bg-emerald-400' : 'bg-indigo-400'
+              }`}
+            />
+            {isMobileOffline ? 'Offline-Handy · gleicher Stand' : 'Lokal am PC'}
+          </span>
+        </div>
+
+        {activeTab === 'dashboard' &&
+          (state ? (
+            <DashboardView
+              modules={state.modules}
+              progress={state.progress}
+              flags={state.flags}
+              analysis={state.analysis}
+              discuss={state.discuss ?? { items: [] }}
+              review={state.review ?? { items: [] }}
+              uxNotes={state.uxNotes ?? { notes: [] }}
+              onRemoveDiscuss={handleRemoveDiscuss}
+              onRemoveReview={handleRemoveReview}
+              onAddUxNote={handleAddUxNote}
+              onRemoveUxNote={handleRemoveUxNote}
+              onOpenGuides={(moduleId, topicId) => {
+                setGuidePreset({ moduleId, topicId });
+                setActiveTab('guides');
+              }}
+              onStartProblemsQuiz={(moduleId) => {
+                setQuizPreset({ mode: 'problems', moduleId });
+                setActiveTab('quizzes');
+              }}
+              onStartReviewQuiz={(moduleId) => {
+                setQuizPreset({ mode: 'review', moduleId });
+                setActiveTab('quizzes');
+              }}
+              onStartQuizById={(quizId) => {
+                setQuizPreset({ mode: 'quiz', quizId });
+                setActiveTab('quizzes');
+              }}
+            />
+          ) : (
+            <MobileSyncPanel
+              record={mobileRecord}
+              onUpdatePcOrigin={async () => {}}
+              onImportBundle={async (b) => {
+                const rec = createRecordFromBundle(b, mobileRecord);
+                await commitMobileRecord(rec);
+                setActiveTab('dashboard');
+              }}
+              canInstallPwa={Boolean(installPrompt)}
+              onInstallPwa={handleInstallPwa}
+            />
+          ))}
 
         {activeTab === 'guides' &&
           (state ? (
@@ -904,18 +1043,31 @@ export const App: React.FC = () => {
             />
           ))}
 
-        {!isMobileOffline && activeTab === 'exercises' && state && (
-          <ExerciseView
-            modules={state.modules}
-            progress={state.progress}
-            discussIds={discussIds}
-            reviewIds={reviewIds}
-            onRecord={handleRecordSubtask}
-            onFlag={setFlagTarget}
-            onToggleDiscuss={handleToggleDiscuss}
-            onToggleReview={handleToggleReview}
-          />
-        )}
+        {activeTab === 'exercises' &&
+          (state ? (
+            <ExerciseView
+              modules={state.modules}
+              progress={state.progress}
+              discussIds={discussIds}
+              reviewIds={reviewIds}
+              onRecord={handleRecordSubtask}
+              onFlag={setFlagTarget}
+              onToggleDiscuss={handleToggleDiscuss}
+              onToggleReview={handleToggleReview}
+            />
+          ) : (
+            <MobileSyncPanel
+              record={mobileRecord}
+              onUpdatePcOrigin={async () => {}}
+              onImportBundle={async (b) => {
+                const rec = createRecordFromBundle(b, mobileRecord);
+                await commitMobileRecord(rec);
+                setActiveTab('exercises');
+              }}
+              canInstallPwa={Boolean(installPrompt)}
+              onInstallPwa={handleInstallPwa}
+            />
+          ))}
 
         {isMobileOffline && activeTab === 'sync' && (
           <MobileSyncPanel
@@ -929,13 +1081,59 @@ export const App: React.FC = () => {
               const rec = createRecordFromBundle(bundle, mobileRecord);
               await commitMobileRecord(rec);
               showToast('Lernpaket erfolgreich offline gespeichert!');
-              setActiveTab('quizzes');
+              setActiveTab('dashboard');
             }}
             canInstallPwa={Boolean(installPrompt)}
             onInstallPwa={handleInstallPwa}
           />
         )}
       </main>
+
+      {/* Mobile Bottom Navigation Bar (Daumenfreundlich & immer sichtbar) */}
+      <nav className="fixed inset-x-0 bottom-0 z-40 border-t border-slate-800/90 bg-slate-950/95 backdrop-blur-md pb-safe md:hidden">
+        <div
+          className={`mx-auto grid max-w-lg ${
+            navTabs.length === 5 ? 'grid-cols-5' : 'grid-cols-4'
+          }`}
+        >
+          {navTabs.map((tab) => {
+            const meta = navMeta[tab];
+            const isActive = activeTab === tab;
+            const isSync = tab === 'sync';
+            return (
+              <button
+                key={tab}
+                type="button"
+                onClick={() => setActiveTab(tab)}
+                className={`relative flex flex-col items-center justify-center gap-0.5 py-2.5 text-[10px] font-semibold transition ${
+                  isActive
+                    ? isSync
+                      ? 'text-emerald-300'
+                      : 'text-indigo-300'
+                    : 'text-slate-400 active:text-white'
+                }`}
+              >
+                {isActive && (
+                  <span
+                    className={`absolute top-0 inset-x-3 h-0.5 rounded-full ${
+                      isSync ? 'bg-emerald-400' : 'bg-indigo-400'
+                    }`}
+                  />
+                )}
+                <span className="relative">
+                  {meta.icon}
+                  {isSync && pendingSyncCount > 0 && (
+                    <span className="absolute -right-2 -top-1.5 rounded-full bg-amber-400 px-1 text-[9px] font-bold leading-tight text-slate-950">
+                      {pendingSyncCount}
+                    </span>
+                  )}
+                </span>
+                <span>{meta.shortLabel}</span>
+              </button>
+            );
+          })}
+        </div>
+      </nav>
 
       {/* Modals & Toast */}
       <FlagModal
@@ -982,7 +1180,7 @@ export const App: React.FC = () => {
       )}
 
       {toast && (
-        <div className="fixed bottom-5 right-5 z-50 rounded-xl border border-indigo-500/40 bg-slate-900 px-4 py-2.5 text-xs font-medium text-white shadow-xl">
+        <div className="fixed bottom-20 right-4 z-50 rounded-xl border border-indigo-500/40 bg-slate-900 px-4 py-2.5 text-xs font-medium text-white shadow-xl md:bottom-5 md:right-5">
           {toast}
         </div>
       )}

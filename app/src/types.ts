@@ -262,6 +262,17 @@ export interface QuestionAnswerEvent {
   userAnswer: string;
 }
 
+export interface ExerciseSubtaskEvent {
+  id: string;
+  timestamp: string;
+  moduleId: string;
+  topicId: string;
+  exerciseId: string;
+  subtaskId: string;
+  status: SubtaskStatus;
+  answer: string;
+}
+
 export interface MobileSyncBundle {
   version: 1;
   kind: 'studyforge-bundle';
@@ -272,7 +283,9 @@ export interface MobileSyncBundle {
   progress: ProgressData;
   discuss: DiscussData;
   review?: ReviewData;
+  uxNotes?: UxNotesData;
   flags: FlagsData;
+  analysis?: AnalysisData | null;
 }
 
 export interface MobileSyncDelta {
@@ -280,6 +293,7 @@ export interface MobileSyncDelta {
   kind: 'studyforge-delta';
   createdAt: string;
   questionEvents: QuestionAnswerEvent[];
+  exerciseEvents?: ExerciseSubtaskEvent[];
   quizHistory: QuizHistoryEntry[];
   guideStates: Record<string, GuideState>;
   discussAdds: DiscussEntry[];

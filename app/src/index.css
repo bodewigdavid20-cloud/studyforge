@@ -20,3 +20,7 @@
   overflow-y: hidden;
   padding: 0.35rem 0;
 }
+
+.pb-safe {
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}

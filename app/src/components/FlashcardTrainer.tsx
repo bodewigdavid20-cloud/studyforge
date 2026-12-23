@@ -12,6 +12,7 @@ import {
 import type { Flashcard, ModuleData, ProgressData } from '../types';
 import { isCardDue, reviewCardSm2 } from '../lib/learning';
 import { AssetImage, RichText } from './RichText';
+import { SourceLink } from './SourceLink';
 import type { FlagTarget } from './FlagModal';
 
 export interface FlashcardSessionPreset {
@@ -236,7 +237,7 @@ export const FlashcardTrainer: React.FC<{
           <div className="mb-4 flex items-center justify-between text-xs text-slate-400">
             <span className="inline-flex items-center gap-1.5 text-slate-400">
               <BookOpen className="h-3.5 w-3.5 text-indigo-400" />
-              Quelle: <span className="text-slate-200">{card.source}</span>
+              <SourceLink prefix="Quelle: " source={card.source} textClassName="text-slate-200" />
             </span>
             <span
               className={`rounded-full px-2.5 py-0.5 text-[11px] font-medium ${
@@ -510,7 +511,9 @@ export const FlashcardTrainer: React.FC<{
                   <div className="text-slate-200 line-clamp-3">
                     <RichText content={card.front} />
                   </div>
-                  <div className="mt-2 text-[11px] text-slate-500">Quelle: {card.source}</div>
+                  <div className="mt-2 text-[11px] text-slate-500">
+                    <SourceLink prefix="Quelle: " source={card.source} />
+                  </div>
                 </div>
               );
             })}

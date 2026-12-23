@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { SourceLink } from './SourceLink';
 import {
   CheckCircle2,
   XCircle,
@@ -526,7 +527,7 @@ export const QuizRunner: React.FC<{
                         <RichText content={q.explanation} />
                       </div>
                       <div className="flex items-center justify-between pt-1 text-[11px] text-slate-500">
-                        <span>Quelle: {q.source}</span>
+                        <SourceLink prefix="Quelle: " source={q.source} />
                         <button
                           type="button"
                           onClick={() => {
@@ -794,7 +795,7 @@ export const QuizRunner: React.FC<{
           <div className="mb-4 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-400">
             <span className="inline-flex items-center gap-1.5">
               <BookOpen className="h-3.5 w-3.5 text-indigo-400" />
-              Quelle: <span className="text-slate-200">{q.source}</span>
+              <SourceLink prefix="Quelle: " source={q.source} textClassName="text-slate-200" />
             </span>
             <div className="flex items-center gap-2">
               <span className="rounded-full bg-slate-800 px-2.5 py-0.5 text-[11px] text-slate-300">

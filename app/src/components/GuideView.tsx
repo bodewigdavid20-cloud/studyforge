@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { SourceLink } from './SourceLink';
 import {
   BookOpen,
   Clock,
@@ -191,7 +192,7 @@ export const GuideView: React.FC<{
                 <Clock className="h-3 w-3" /> ~{guide.estimatedMinutes} min
               </span>
             )}
-            <span>Quelle: {guide.source}</span>
+            <SourceLink prefix="Quelle: " source={guide.source} />
           </div>
           <h2 className="mt-2.5 text-2xl font-bold text-white">{guide.title}</h2>
           {guide.subtitle && <p className="mt-1 text-sm text-slate-300">{guide.subtitle}</p>}

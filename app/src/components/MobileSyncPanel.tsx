@@ -10,6 +10,7 @@ import {
   Bookmark,
   CheckSquare,
   BookOpen,
+  PenLine,
 } from 'lucide-react';
 import type { MobileSyncBundle } from '../types';
 import {
@@ -41,6 +42,8 @@ export const MobileSyncPanel: React.FC<{
     record?.workspace.modules.reduce((acc, m) => acc + m.quizzes.length, 0) ?? 0;
   const guideCount =
     record?.workspace.modules.reduce((acc, m) => acc + (m.guides?.length ?? 0), 0) ?? 0;
+  const exerciseCount =
+    record?.workspace.modules.reduce((acc, m) => acc + (m.exercises?.length ?? 0), 0) ?? 0;
 
   const handlePushToPc = async () => {
     if (!record) return;
@@ -136,18 +139,24 @@ export const MobileSyncPanel: React.FC<{
 
         {record ? (
           <>
-            <div className="grid grid-cols-2 gap-3 text-center">
+            <div className="grid grid-cols-3 gap-2.5 text-center">
               <div className="rounded-xl border border-slate-800 bg-slate-950/70 p-3">
                 <div className="flex items-center justify-center gap-1 text-[11px] text-slate-400">
-                  <CheckSquare className="h-3.5 w-3.5 text-indigo-400" /> Geladene Bahn-Quizze
+                  <CheckSquare className="h-3.5 w-3.5 text-indigo-400" /> Quizze
                 </div>
                 <div className="mt-1 text-2xl font-bold text-white">{quizCount}</div>
               </div>
               <div className="rounded-xl border border-slate-800 bg-slate-950/70 p-3">
                 <div className="flex items-center justify-center gap-1 text-[11px] text-slate-400">
-                  <BookOpen className="h-3.5 w-3.5 text-cyan-400" /> Erklärseiten
+                  <BookOpen className="h-3.5 w-3.5 text-cyan-400" /> Guides
                 </div>
                 <div className="mt-1 text-2xl font-bold text-white">{guideCount}</div>
+              </div>
+              <div className="rounded-xl border border-slate-800 bg-slate-950/70 p-3">
+                <div className="flex items-center justify-center gap-1 text-[11px] text-slate-400">
+                  <PenLine className="h-3.5 w-3.5 text-emerald-400" /> Übungen
+                </div>
+                <div className="mt-1 text-2xl font-bold text-white">{exerciseCount}</div>
               </div>
             </div>
 
@@ -188,6 +197,7 @@ export const MobileSyncPanel: React.FC<{
               {pending > 0 && (
                 <div className="mt-2 flex flex-wrap gap-2 text-[11px] text-amber-100/90">
                   <span>{record.pendingDelta.questionEvents.length} Antworten</span>
+                  <span>· {record.pendingDelta.exerciseEvents?.length ?? 0} Übungen</span>
                   <span>· {record.pendingDelta.quizHistory.length} Quiz-Läufe</span>
                   <span className="inline-flex items-center gap-0.5">
                     · <Bookmark className="h-3 w-3" /> {record.pendingDelta.discussAdds.length} Besprechen
@@ -241,7 +251,7 @@ export const MobileSyncPanel: React.FC<{
             <p className="text-sm font-semibold text-white">Noch kein Lernpaket auf diesem Handy</p>
             <p className="text-xs leading-relaxed text-slate-400">
               Starte StudyForge am PC (<code className="text-slate-200">start.bat</code>), klicke oben auf{' '}
-              <strong className="text-indigo-300">„Handy-Sync“</strong>, wähle deine Bahn-Quizze &amp; Erklärseiten
+              <strong className="text-indigo-300">„Handy-Sync“</strong>, wähle deine Inhalte (Quizze, Erklärseiten &amp; Übungen)
               aus und scanne im WLAN den QR-Code – oder importiere hier eine Paketdatei.
             </p>
           </div>

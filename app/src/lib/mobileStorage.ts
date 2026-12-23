@@ -24,6 +24,7 @@ export function createEmptyDelta(): MobileSyncDelta {
     kind: 'studyforge-delta',
     createdAt: new Date().toISOString(),
     questionEvents: [],
+    exerciseEvents: [],
     quizHistory: [],
     guideStates: {},
     discussAdds: [],
@@ -38,6 +39,7 @@ export function createEmptyDelta(): MobileSyncDelta {
 export function countPendingChanges(delta: MobileSyncDelta): number {
   return (
     delta.questionEvents.length +
+    (delta.exerciseEvents?.length ?? 0) +
     delta.quizHistory.length +
     Object.keys(delta.guideStates).length +
     delta.discussAdds.length +
@@ -107,9 +109,9 @@ export function createRecordFromBundle(
       progress: bundle.progress,
       discuss: bundle.discuss ?? { items: [] },
       review: bundle.review ?? { items: [] },
-      uxNotes: prev?.workspace.uxNotes ?? { notes: [] },
+      uxNotes: bundle.uxNotes ?? prev?.workspace.uxNotes ?? { notes: [] },
       flags: bundle.flags ?? { flags: [] },
-      analysis: null,
+      analysis: bundle.analysis ?? prev?.workspace.analysis ?? null,
     },
     assets: bundle.assets ?? {},
     pcOrigin: bundle.pcOrigin || prev?.pcOrigin || '',

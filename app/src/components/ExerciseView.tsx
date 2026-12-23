@@ -1,4 +1,5 @@
 import React, { useMemo, useState } from 'react';
+import { SourceLink } from './SourceLink';
 import {
   PenLine,
   Clock,
@@ -172,7 +173,7 @@ export const ExerciseView: React.FC<{
         <div className="rounded-2xl border border-slate-800 bg-slate-900/90 p-6 shadow-xl">
           <div className="flex flex-wrap items-center gap-2 text-[11px] text-slate-400">
             <span className="rounded bg-slate-800 px-2 py-0.5 text-indigo-300">{topicTitle}</span>
-            <span>Quelle: {exercise.source}</span>
+            <SourceLink prefix="Quelle: " source={exercise.source} />
             {exercise.estimatedMinutes && (
               <span className="inline-flex items-center gap-1">
                 <Clock className="h-3 w-3" /> ~{exercise.estimatedMinutes} min

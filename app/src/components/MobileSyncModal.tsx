@@ -12,6 +12,7 @@ import {
   RefreshCw,
   BookOpen,
   CheckSquare,
+  PenLine,
   AlertCircle,
 } from 'lucide-react';
 import type { ModuleData, SyncInfoResponse } from '../types';
@@ -38,6 +39,7 @@ export const MobileSyncModal: React.FC<{
 
   const [selectedQuizIds, setSelectedQuizIds] = useState<Set<string>>(new Set());
   const [selectedGuideIds, setSelectedGuideIds] = useState<Set<string>>(new Set());
+  const [selectedExerciseIds, setSelectedExerciseIds] = useState<Set<string>>(new Set());
 
   const [preparing, setPreparing] = useState(false);
   const [prepared, setPrepared] = useState<PreparedResult | null>(null);
@@ -53,6 +55,10 @@ export const MobileSyncModal: React.FC<{
     () => modules.flatMap((m) => (m.guides ?? []).map((g) => g.id)),
     [modules]
   );
+  const allExerciseIds = useMemo(
+    () => modules.flatMap((m) => (m.exercises ?? []).map((ex) => ex.id)),
+    [modules]
+  );
 
   // Beim Öffnen: LAN-IPs & gespeicherte GitHub-Pages-URL laden und Standard-Auswahl setzen
   useEffect(() => {
@@ -60,9 +66,14 @@ export const MobileSyncModal: React.FC<{
     setError('');
     setPrepared(null);
 
-    if (selectedQuizIds.size === 0 && selectedGuideIds.size === 0) {
+    if (
+      selectedQuizIds.size === 0 &&
+      selectedGuideIds.size === 0 &&
+      selectedExerciseIds.size === 0
+    ) {
       setSelectedQuizIds(new Set(allQuizIds));
       setSelectedGuideIds(new Set(allGuideIds));
+      setSelectedExerciseIds(new Set(allExerciseIds));
     }
 
     fetch('/api/sync/info', { cache: 'no-store' })
@@ -75,7 +86,7 @@ export const MobileSyncModal: React.FC<{
       .catch(() => {
         setError('Konnte lokale WLAN-IP nicht auslesen.');
       });
-  }, [open, allQuizIds, allGuideIds]);
+  }, [open, allQuizIds, allGuideIds, allExerciseIds]);
 
   if (!open) return null;
 
@@ -102,6 +113,16 @@ export const MobileSyncModal: React.FC<{
     });
   };
 
+  const toggleExercise = (id: string) => {
+    setPrepared(null);
+    setSelectedExerciseIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
+
   const handleSavePwaUrl = async () => {
     setSavingUrl(true);
     try {
@@ -118,8 +139,12 @@ export const MobileSyncModal: React.FC<{
   };
 
   const handlePrepare = async () => {
-    if (selectedQuizIds.size === 0 && selectedGuideIds.size === 0) {
-      setError('Bitte wähle mindestens ein Bahn-Quiz oder eine Erklärseite aus.');
+    if (
+      selectedQuizIds.size === 0 &&
+      selectedGuideIds.size === 0 &&
+      selectedExerciseIds.size === 0
+    ) {
+      setError('Bitte wähle mindestens ein Bahn-Quiz, eine Erklärseite oder eine Übung aus.');
       return;
     }
     setError('');
@@ -131,6 +156,7 @@ export const MobileSyncModal: React.FC<{
         body: JSON.stringify({
           quizIds: Array.from(selectedQuizIds),
           guideIds: Array.from(selectedGuideIds),
+          exerciseIds: Array.from(selectedExerciseIds),
           pcOrigin,
           pwaUrl: pwaUrl.trim(),
         }),
@@ -175,7 +201,7 @@ export const MobileSyncModal: React.FC<{
       if (!res.ok || !data.ok) throw new Error(data.error || 'Import fehlgeschlagen.');
       const s = data.summary;
       await onMerged(
-        `Handy-Fortschritt importiert: +${s.newAnswers} Antworten, +${s.newDiscuss} Besprechen, +${s.newGuides} Erklärseiten.`
+        `Handy-Fortschritt importiert: +${s.newAnswers} Antworten, +${s.newExercises ?? 0} Übungen, +${s.newDiscuss} Besprechen, +${s.newGuides} Erklärseiten.`
       );
       onClose();
     } catch (err) {
@@ -288,36 +314,39 @@ export const MobileSyncModal: React.FC<{
         <div className="space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h4 className="text-sm font-semibold text-white">
-              Welche Inhalte sollen aufs Handy? ({selectedQuizIds.size} Quizze · {selectedGuideIds.size} Erklärseiten)
+              Welche Inhalte sollen aufs Handy? ({selectedQuizIds.size} Quizze · {selectedGuideIds.size} Erklärseiten · {selectedExerciseIds.size} Übungen)
             </h4>
             <div className="flex flex-wrap gap-1.5 text-[11px]">
               <button
                 type="button"
                 onClick={() => {
                   setSelectedQuizIds(new Set(allQuizIds));
-                  setSelectedGuideIds(new Set());
+                  setSelectedGuideIds(new Set(allGuideIds));
+                  setSelectedExerciseIds(new Set(allExerciseIds));
                   setPrepared(null);
                 }}
-                className="rounded-lg border border-slate-700 bg-slate-800 px-2.5 py-1 text-slate-200 hover:bg-slate-700"
+                className="rounded-lg border border-indigo-500/40 bg-indigo-500/15 px-2.5 py-1 text-indigo-200 hover:bg-indigo-500/25"
               >
-                Nur alle Bahn-Quizze
+                Alles (wie am PC)
               </button>
               <button
                 type="button"
                 onClick={() => {
                   setSelectedQuizIds(new Set(allQuizIds));
-                  setSelectedGuideIds(new Set(allGuideIds));
+                  setSelectedGuideIds(new Set());
+                  setSelectedExerciseIds(new Set());
                   setPrepared(null);
                 }}
-                className="rounded-lg border border-indigo-500/40 bg-indigo-500/15 px-2.5 py-1 text-indigo-200 hover:bg-indigo-500/25"
+                className="rounded-lg border border-slate-700 bg-slate-800 px-2.5 py-1 text-slate-200 hover:bg-slate-700"
               >
-                Alle Quizze + Erklärseiten
+                Nur Bahn-Quizze
               </button>
               <button
                 type="button"
                 onClick={() => {
                   setSelectedQuizIds(new Set());
                   setSelectedGuideIds(new Set());
+                  setSelectedExerciseIds(new Set());
                   setPrepared(null);
                 }}
                 className="rounded-lg border border-slate-800 bg-slate-950 px-2.5 py-1 text-slate-400 hover:text-white"
@@ -331,7 +360,7 @@ export const MobileSyncModal: React.FC<{
             {modules.map((mod) => (
               <div key={mod.id} className="rounded-xl border border-slate-800 bg-slate-950/60 p-3.5 space-y-2.5">
                 <div className="text-xs font-bold text-indigo-300">{mod.title}</div>
-                <div className="grid gap-2 sm:grid-cols-2">
+                <div className="grid gap-2 sm:grid-cols-3">
                   {/* Quizze */}
                   <div className="space-y-1.5">
                     <div className="flex items-center gap-1 text-[11px] font-medium text-slate-400">
@@ -373,6 +402,30 @@ export const MobileSyncModal: React.FC<{
                           className="mt-0.5 accent-cyan-400"
                         />
                         <span className="text-slate-200">{gd.title}</span>
+                      </label>
+                    ))}
+                  </div>
+
+                  {/* Übungen */}
+                  <div className="space-y-1.5">
+                    <div className="flex items-center gap-1 text-[11px] font-medium text-slate-400">
+                      <PenLine className="h-3 w-3" /> Übungen
+                    </div>
+                    {(mod.exercises ?? []).map((ex) => (
+                      <label
+                        key={ex.id}
+                        className="flex cursor-pointer items-start gap-2 rounded-lg border border-slate-800/80 bg-slate-900/60 px-2.5 py-1.5 text-xs hover:border-slate-700"
+                      >
+                        <input
+                          type="checkbox"
+                          checked={selectedExerciseIds.has(ex.id)}
+                          onChange={() => toggleExercise(ex.id)}
+                          className="mt-0.5 accent-emerald-400"
+                        />
+                        <span className="text-slate-200">
+                          {ex.title}{' '}
+                          <span className="text-slate-500">({ex.subtasks.length} T.)</span>
+                        </span>
                       </label>
                     ))}
                   </div>
