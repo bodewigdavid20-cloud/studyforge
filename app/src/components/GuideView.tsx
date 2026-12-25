@@ -20,6 +20,7 @@ import type { Guide, ModuleData, ProgressData } from '../types';
 import { AssetImage, RichText } from './RichText';
 import { InteractiveWidget } from './InteractiveWidgets';
 import type { FlagTarget } from './FlagModal';
+import { InlineDiscussBox } from './InlineDiscussBox';
 
 export interface GuideStartPreset {
   moduleId?: string;
@@ -33,7 +34,9 @@ export const GuideView: React.FC<{
   preset: GuideStartPreset | null;
   onClearPreset: () => void;
   discussIds: Set<string>;
-  onToggleDiscuss: (target: FlagTarget) => void;
+  discussNotes: Map<string, string>;
+  onSaveDiscuss: (target: FlagTarget, note: string) => Promise<void>;
+  onRemoveDiscuss: (target: FlagTarget) => Promise<void>;
   reviewIds: Set<string>;
   onToggleReview: (target: FlagTarget) => void;
   onToggleUnderstood: (guideId: string) => Promise<void>;
@@ -44,7 +47,9 @@ export const GuideView: React.FC<{
   preset,
   onClearPreset,
   discussIds,
-  onToggleDiscuss,
+  discussNotes,
+  onSaveDiscuss,
+  onRemoveDiscuss,
   reviewIds,
   onToggleReview,
   onToggleUnderstood,
@@ -52,7 +57,12 @@ export const GuideView: React.FC<{
 }) => {
   const [selectedModule, setSelectedModule] = useState<string>('all');
   const [activeGuide, setActiveGuide] = useState<{ moduleId: string; guide: Guide } | null>(null);
+  const [discussOpen, setDiscussOpen] = useState(false);
   const [copiedPrompt, setCopiedPrompt] = useState(false);
+
+  useEffect(() => {
+    setDiscussOpen(false);
+  }, [activeGuide?.guide.id]);
 
   const guideStates = progress.guideStates ?? {};
 
@@ -159,9 +169,9 @@ export const GuideView: React.FC<{
 
             <button
               type="button"
-              onClick={() => onToggleDiscuss(target)}
+              onClick={() => setDiscussOpen((v) => !v)}
               className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 font-medium transition ${
-                isDiscussed
+                isDiscussed || discussOpen
                   ? 'border-sky-500/60 bg-sky-500/15 text-sky-300'
                   : 'border-slate-800 bg-slate-900 text-slate-300 hover:border-sky-500/40 hover:text-sky-300'
               }`}
@@ -197,6 +207,35 @@ export const GuideView: React.FC<{
           <h2 className="mt-2.5 text-2xl font-bold text-white">{guide.title}</h2>
           {guide.subtitle && <p className="mt-1 text-sm text-slate-300">{guide.subtitle}</p>}
         </div>
+
+        {/* Inline-Besprechen-Feld */}
+        {discussOpen ? (
+          <InlineDiscussBox
+            target={target}
+            isAlreadyMarked={isDiscussed}
+            existingNote={discussNotes.get(guide.id)}
+            onSave={onSaveDiscuss}
+            onRemove={onRemoveDiscuss}
+            onClose={() => setDiscussOpen(false)}
+          />
+        ) : (
+          isDiscussed &&
+          discussNotes.get(guide.id) && (
+            <div className="flex items-start justify-between gap-3 rounded-xl border border-sky-500/30 bg-sky-500/10 px-4 py-3 text-xs text-sky-100">
+              <div>
+                <span className="font-semibold text-sky-300">Deine Besprechungs-Notiz: </span>
+                {discussNotes.get(guide.id)}
+              </div>
+              <button
+                type="button"
+                onClick={() => setDiscussOpen(true)}
+                className="shrink-0 font-medium text-sky-300 hover:underline"
+              >
+                Bearbeiten
+              </button>
+            </div>
+          )
+        )}
 
         {/* Abschnitte */}
         <div className="space-y-5">

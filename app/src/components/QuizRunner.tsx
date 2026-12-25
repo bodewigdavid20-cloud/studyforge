@@ -17,11 +17,13 @@ import {
   Smartphone,
   ChevronDown,
   ChevronUp,
+  FolderArchive,
 } from 'lucide-react';
 import type { ModuleData, ProgressData, Quiz, QuizQuestion } from '../types';
 import { checkNumericAnswer, getProblemQuestions } from '../lib/learning';
 import { AssetImage, RichText } from './RichText';
 import type { FlagTarget } from './FlagModal';
+import { InlineDiscussBox } from './InlineDiscussBox';
 
 export interface QuizStartPreset {
   mode: 'quiz' | 'problems' | 'review';
@@ -148,7 +150,9 @@ export const QuizRunner: React.FC<{
   }) => Promise<void>;
   onFlag: (target: FlagTarget) => void;
   discussIds: Set<string>;
-  onToggleDiscuss: (target: FlagTarget) => void;
+  discussNotes: Map<string, string>;
+  onSaveDiscuss: (target: FlagTarget, note: string) => Promise<void>;
+  onRemoveDiscuss: (target: FlagTarget) => Promise<void>;
   reviewIds: Set<string>;
   onToggleReview: (target: FlagTarget) => void;
 }> = ({
@@ -160,7 +164,9 @@ export const QuizRunner: React.FC<{
   onFinishQuiz,
   onFlag,
   discussIds,
-  onToggleDiscuss,
+  discussNotes,
+  onSaveDiscuss,
+  onRemoveDiscuss,
   reviewIds,
   onToggleReview,
 }) => {
@@ -190,7 +196,13 @@ export const QuizRunner: React.FC<{
   });
   const [numericError, setNumericError] = useState<string>('');
   const [expandedSummaryIdx, setExpandedSummaryIdx] = useState<number | null>(null);
+  const [discussOpenId, setDiscussOpenId] = useState<string | null>(null);
   const [copiedPrompt, setCopiedPrompt] = useState(false);
+  const [showArchived, setShowArchived] = useState(false);
+
+  useEffect(() => {
+    setDiscussOpenId(null);
+  }, [qIdx, finished, session?.startedAt]);
 
   // Laufenden Quiz-Stand automatisch in localStorage sichern
   useEffect(() => {
@@ -469,17 +481,16 @@ export const QuizRunner: React.FC<{
                       </button>
                       <button
                         type="button"
-                        onClick={() =>
-                          onToggleDiscuss({
-                            itemType: 'question',
-                            itemId: q.id,
-                            itemPreview: q.question.slice(0, 120),
-                            moduleId: entry.moduleId,
-                            topicId: q.topicId,
-                          })
-                        }
+                        onClick={() => {
+                          if (discussOpenId === q.id) {
+                            setDiscussOpenId(null);
+                          } else {
+                            setExpandedSummaryIdx(idx);
+                            setDiscussOpenId(q.id);
+                          }
+                        }}
                         className={`inline-flex shrink-0 items-center gap-1 rounded-lg border px-2.5 py-1 text-xs ${
-                          isMarked
+                          isMarked || discussOpenId === q.id
                             ? 'border-sky-500/60 bg-sky-500/15 text-sky-300'
                             : 'border-slate-800 bg-slate-900 text-slate-400 hover:border-sky-500/40 hover:text-sky-300'
                         }`}
@@ -526,6 +537,39 @@ export const QuizRunner: React.FC<{
                       <div className="text-xs text-slate-300">
                         <RichText content={q.explanation} />
                       </div>
+                      {discussOpenId === q.id ? (
+                        <InlineDiscussBox
+                          target={{
+                            itemType: 'question',
+                            itemId: q.id,
+                            itemPreview: q.question.slice(0, 120),
+                            moduleId: entry.moduleId,
+                            topicId: q.topicId,
+                          }}
+                          isAlreadyMarked={isMarked}
+                          existingNote={discussNotes.get(q.id)}
+                          onSave={onSaveDiscuss}
+                          onRemove={onRemoveDiscuss}
+                          onClose={() => setDiscussOpenId(null)}
+                        />
+                      ) : (
+                        isMarked &&
+                        discussNotes.get(q.id) && (
+                          <div className="flex items-start justify-between gap-2 rounded-lg border border-sky-500/30 bg-sky-500/10 px-3 py-2 text-xs text-sky-100">
+                            <div>
+                              <span className="font-semibold text-sky-300">Deine Notiz: </span>
+                              {discussNotes.get(q.id)}
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => setDiscussOpenId(q.id)}
+                              className="shrink-0 text-sky-300 hover:underline"
+                            >
+                              Bearbeiten
+                            </button>
+                          </div>
+                        )
+                      )}
                       <div className="flex items-center justify-between pt-1 text-[11px] text-slate-500">
                         <SourceLink prefix="Quelle: " source={q.source} />
                         <button
@@ -713,17 +757,9 @@ export const QuizRunner: React.FC<{
             </button>
             <button
               type="button"
-              onClick={() =>
-                onToggleDiscuss({
-                  itemType: 'question',
-                  itemId: q.id,
-                  itemPreview: q.question.slice(0, 120),
-                  moduleId: active.moduleId,
-                  topicId: q.topicId,
-                })
-              }
+              onClick={() => setDiscussOpenId((prev) => (prev === q.id ? null : q.id))}
               className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 ${
-                discussIds.has(q.id)
+                discussIds.has(q.id) || discussOpenId === q.id
                   ? 'border-sky-500/60 bg-sky-500/15 text-sky-300'
                   : 'border-slate-800 bg-slate-900 text-slate-400 hover:border-sky-500/40 hover:text-sky-300'
               }`}
@@ -962,17 +998,9 @@ export const QuizRunner: React.FC<{
                   </button>
                   <button
                     type="button"
-                    onClick={() =>
-                      onToggleDiscuss({
-                        itemType: 'question',
-                        itemId: q.id,
-                        itemPreview: q.question.slice(0, 120),
-                        moduleId: active.moduleId,
-                        topicId: q.topicId,
-                      })
-                    }
+                    onClick={() => setDiscussOpenId((prev) => (prev === q.id ? null : q.id))}
                     className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-xs font-medium ${
-                      discussIds.has(q.id)
+                      discussIds.has(q.id) || discussOpenId === q.id
                         ? 'border-sky-500/60 bg-sky-500/20 text-sky-200'
                         : 'border-slate-700 bg-slate-900/80 text-slate-300 hover:border-sky-500/50 hover:text-sky-300'
                     }`}
@@ -1011,6 +1039,43 @@ export const QuizRunner: React.FC<{
                 <RichText content={q.explanation} />
               </div>
             </div>
+          )}
+
+          {/* Inline-Besprechen-Feld direkt unter der Erklärung */}
+          {discussOpenId === q.id ? (
+            <InlineDiscussBox
+              target={{
+                itemType: 'question',
+                itemId: q.id,
+                itemPreview: q.question.slice(0, 120),
+                moduleId: active.moduleId,
+                topicId: q.topicId,
+              }}
+              isAlreadyMarked={discussIds.has(q.id)}
+              existingNote={discussNotes.get(q.id)}
+              onSave={onSaveDiscuss}
+              onRemove={onRemoveDiscuss}
+              onClose={() => setDiscussOpenId(null)}
+              className="mt-4"
+            />
+          ) : (
+            currentAns.submitted &&
+            discussIds.has(q.id) &&
+            discussNotes.get(q.id) && (
+              <div className="mt-3 flex items-start justify-between gap-3 rounded-xl border border-sky-500/30 bg-sky-500/10 px-4 py-3 text-xs text-sky-100">
+                <div>
+                  <span className="font-semibold text-sky-300">Deine Besprechungs-Notiz: </span>
+                  {discussNotes.get(q.id)}
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setDiscussOpenId(q.id)}
+                  className="shrink-0 font-medium text-sky-300 hover:underline"
+                >
+                  Bearbeiten
+                </button>
+              </div>
+            )
           )}
 
           {/* Navigationsleiste unten: Zurück + Prüfen / Weiter */}
@@ -1214,95 +1279,203 @@ export const QuizRunner: React.FC<{
         </div>
       )}
 
-      {/* Liste aller Quizze nach Fach */}
+      {/* Liste aller aktiven Quizze nach Fach */}
       <div className="space-y-6">
-        {filteredModules.map((mod) => (
-          <div key={mod.id} className="space-y-3">
-            <div className="flex items-center justify-between">
-              <h3 className="text-base font-semibold text-white">{mod.title}</h3>
-              <span className="text-xs text-slate-400">{mod.quizzes.length} Quiz(ze)</span>
-            </div>
+        {filteredModules.map((mod) => {
+          const activeQuizzes = mod.quizzes.filter((q) => !q.archived);
+          if (activeQuizzes.length === 0) return null;
+          return (
+            <div key={mod.id} className="space-y-3">
+              <div className="flex items-center justify-between">
+                <h3 className="text-base font-semibold text-white">{mod.title}</h3>
+                <span className="text-xs text-slate-400">{activeQuizzes.length} Quiz(ze)</span>
+              </div>
 
-            <div className="grid gap-4 md:grid-cols-2">
-              {mod.quizzes.map((qz) => {
-                const attempts = progress.quizHistory.filter((h) => h.quizId === qz.id);
-                const latest = attempts[attempts.length - 1];
-                const savedDraft = drafts[qz.id];
-                const answeredCount = savedDraft
-                  ? Object.values(savedDraft.answers).filter((a) => a.submitted).length
-                  : 0;
+              <div className="grid gap-4 md:grid-cols-2">
+                {activeQuizzes.map((qz) => {
+                  const attempts = progress.quizHistory.filter((h) => h.quizId === qz.id);
+                  const latest = attempts[attempts.length - 1];
+                  const savedDraft = drafts[qz.id];
+                  const answeredCount = savedDraft
+                    ? Object.values(savedDraft.answers).filter((a) => a.submitted).length
+                    : 0;
 
-                return (
-                  <div
-                    key={qz.id}
-                    className={`flex flex-col justify-between rounded-2xl border p-5 transition ${
-                      savedDraft
-                        ? 'border-emerald-500/40 bg-slate-900/90 hover:border-emerald-500/60'
-                        : 'border-slate-800 bg-slate-900/80 hover:border-slate-700'
-                    }`}
-                  >
-                    <div>
-                      <div className="flex items-start justify-between gap-2">
-                        <h4 className="font-semibold text-white">{qz.title}</h4>
-                        {qz.estimatedMinutes && (
-                          <span className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-slate-800 px-2 py-0.5 text-xs text-slate-300">
-                            <Clock className="h-3 w-3" />
-                            ~{qz.estimatedMinutes} min
-                          </span>
-                        )}
-                      </div>
-                      {qz.description && (
-                        <p className="mt-1.5 text-xs text-slate-400">{qz.description}</p>
-                      )}
-                      {savedDraft && (
-                        <div className="mt-2.5 inline-flex items-center gap-1.5 rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-1 text-[11px] font-medium text-emerald-300">
-                          Pausiert · {answeredCount}/{savedDraft.session.entries.length} beantwortet (Frage{' '}
-                          {savedDraft.qIdx + 1})
+                  return (
+                    <div
+                      key={qz.id}
+                      className={`flex flex-col justify-between rounded-2xl border p-5 transition ${
+                        savedDraft
+                          ? 'border-emerald-500/40 bg-slate-900/90 hover:border-emerald-500/60'
+                          : 'border-slate-800 bg-slate-900/80 hover:border-slate-700'
+                      }`}
+                    >
+                      <div>
+                        <div className="flex items-start justify-between gap-2">
+                          <h4 className="font-semibold text-white">{qz.title}</h4>
+                          {qz.estimatedMinutes && (
+                            <span className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-slate-800 px-2 py-0.5 text-xs text-slate-300">
+                              <Clock className="h-3 w-3" />
+                              ~{qz.estimatedMinutes} min
+                            </span>
+                          )}
                         </div>
-                      )}
-                    </div>
-
-                    <div className="mt-5 flex items-center justify-between gap-2 border-t border-slate-800/80 pt-3.5">
-                      <div className="text-xs text-slate-400">
-                        <strong className="text-slate-200">{qz.questions.length}</strong> Fragen
-                        {latest && (
-                          <span className="ml-2 text-emerald-400">
-                            · Letzter Lauf: {latest.score}/{latest.total}
-                          </span>
+                        {qz.description && (
+                          <p className="mt-1.5 text-xs text-slate-400">{qz.description}</p>
+                        )}
+                        {savedDraft && (
+                          <div className="mt-2.5 inline-flex items-center gap-1.5 rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-1 text-[11px] font-medium text-emerald-300">
+                            Pausiert · {answeredCount}/{savedDraft.session.entries.length} beantwortet (Frage{' '}
+                            {savedDraft.qIdx + 1})
+                          </div>
                         )}
                       </div>
-                      <div className="flex items-center gap-1.5">
-                        {savedDraft && (
+
+                      <div className="mt-5 flex items-center justify-between gap-2 border-t border-slate-800/80 pt-3.5">
+                        <div className="text-xs text-slate-400">
+                          <strong className="text-slate-200">{qz.questions.length}</strong> Fragen
+                          {latest && (
+                            <span className="ml-2 text-emerald-400">
+                              · Letzter Lauf: {latest.score}/{latest.total}
+                            </span>
+                          )}
+                        </div>
+                        <div className="flex items-center gap-1.5">
+                          {savedDraft && (
+                            <button
+                              type="button"
+                              title="Quiz von vorne starten"
+                              onClick={() => launchStandardQuiz(mod, qz, true)}
+                              className="inline-flex items-center justify-center rounded-xl border border-slate-700 bg-slate-950 p-2 text-slate-400 hover:border-rose-500/40 hover:text-rose-300"
+                            >
+                              <RotateCcw className="h-3.5 w-3.5" />
+                            </button>
+                          )}
                           <button
                             type="button"
-                            title="Quiz von vorne starten"
-                            onClick={() => launchStandardQuiz(mod, qz, true)}
-                            className="inline-flex items-center justify-center rounded-xl border border-slate-700 bg-slate-950 p-2 text-slate-400 hover:border-rose-500/40 hover:text-rose-300"
+                            onClick={() => launchStandardQuiz(mod, qz)}
+                            className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-semibold text-white ${
+                              savedDraft
+                                ? 'bg-emerald-600 hover:bg-emerald-500'
+                                : 'bg-indigo-600 hover:bg-indigo-500'
+                            }`}
                           >
-                            <RotateCcw className="h-3.5 w-3.5" />
+                            <Play className="h-3.5 w-3.5 fill-current" />
+                            {savedDraft ? 'Fortsetzen' : 'Quiz starten'}
                           </button>
-                        )}
-                        <button
-                          type="button"
-                          onClick={() => launchStandardQuiz(mod, qz)}
-                          className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-semibold text-white ${
-                            savedDraft
-                              ? 'bg-emerald-600 hover:bg-emerald-500'
-                              : 'bg-indigo-600 hover:bg-indigo-500'
-                          }`}
-                        >
-                          <Play className="h-3.5 w-3.5 fill-current" />
-                          {savedDraft ? 'Fortsetzen' : 'Quiz starten'}
-                        </button>
+                        </div>
                       </div>
                     </div>
-                  </div>
-                );
-              })}
+                  );
+                })}
+              </div>
             </div>
-          </div>
-        ))}
+          );
+        })}
       </div>
+
+      {/* Ordner für alte / archivierte Quizze */}
+      {(() => {
+        const archivedTotal = filteredModules.reduce(
+          (acc, m) => acc + m.quizzes.filter((q) => q.archived).length,
+          0
+        );
+        if (archivedTotal === 0) return null;
+        return (
+          <div className="rounded-2xl border border-slate-800 bg-slate-900/50 overflow-hidden">
+            <button
+              type="button"
+              onClick={() => setShowArchived((v) => !v)}
+              className="flex w-full items-center justify-between gap-3 px-5 py-4 text-left hover:bg-slate-800/40 transition"
+            >
+              <div className="flex items-center gap-3">
+                <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-slate-800 text-slate-300">
+                  <FolderArchive className="h-5 w-5" />
+                </div>
+                <div>
+                  <h3 className="text-sm font-semibold text-slate-200">
+                    Alte Quizze (Archiv)
+                  </h3>
+                  <p className="text-xs text-slate-400">
+                    {archivedTotal} frühere{archivedTotal === 1 ? 's' : ''} Quiz
+                    {archivedTotal === 1 ? '' : 'ze'} – jederzeit zum Wiederholen aufklappbar
+                  </p>
+                </div>
+              </div>
+              {showArchived ? (
+                <ChevronUp className="h-5 w-5 text-slate-400" />
+              ) : (
+                <ChevronDown className="h-5 w-5 text-slate-400" />
+              )}
+            </button>
+
+            {showArchived && (
+              <div className="border-t border-slate-800/80 p-5 space-y-5">
+                {filteredModules.map((mod) => {
+                  const archivedQuizzes = mod.quizzes.filter((q) => q.archived);
+                  if (archivedQuizzes.length === 0) return null;
+                  return (
+                    <div key={mod.id} className="space-y-2.5">
+                      <div className="flex items-center justify-between">
+                        <h4 className="text-xs font-semibold uppercase tracking-wider text-slate-400">
+                          {mod.title}
+                        </h4>
+                        <span className="text-[11px] text-slate-500">
+                          {archivedQuizzes.length} Quiz(ze)
+                        </span>
+                      </div>
+                      <div className="grid gap-3 md:grid-cols-2">
+                        {archivedQuizzes.map((qz) => {
+                          const attempts = progress.quizHistory.filter((h) => h.quizId === qz.id);
+                          const latest = attempts[attempts.length - 1];
+                          const savedDraft = drafts[qz.id];
+                          return (
+                            <div
+                              key={qz.id}
+                              className="flex flex-col justify-between rounded-xl border border-slate-800/90 bg-slate-950/60 p-4"
+                            >
+                              <div>
+                                <div className="flex items-start justify-between gap-2">
+                                  <h5 className="text-sm font-semibold text-slate-200">{qz.title}</h5>
+                                  {qz.estimatedMinutes && (
+                                    <span className="inline-flex shrink-0 items-center gap-1 rounded-md bg-slate-800/80 px-2 py-0.5 text-[11px] text-slate-400">
+                                      <Clock className="h-3 w-3" />~{qz.estimatedMinutes} min
+                                    </span>
+                                  )}
+                                </div>
+                                {qz.description && (
+                                  <p className="mt-1 text-xs text-slate-500">{qz.description}</p>
+                                )}
+                              </div>
+                              <div className="mt-4 flex items-center justify-between gap-2 border-t border-slate-800/70 pt-3">
+                                <div className="text-xs text-slate-400">
+                                  <strong className="text-slate-300">{qz.questions.length}</strong> Fragen
+                                  {latest && (
+                                    <span className="ml-2 text-emerald-400/90">
+                                      · Letzter Lauf: {latest.score}/{latest.total}
+                                    </span>
+                                  )}
+                                </div>
+                                <button
+                                  type="button"
+                                  onClick={() => launchStandardQuiz(mod, qz)}
+                                  className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800 px-3 py-1.5 text-xs font-semibold text-slate-200 hover:bg-slate-700"
+                                >
+                                  <Play className="h-3 w-3 fill-current" />
+                                  {savedDraft ? 'Fortsetzen' : 'Starten'}
+                                </button>
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        );
+      })()}
     </div>
   );
 };

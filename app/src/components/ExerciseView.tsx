@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { SourceLink } from './SourceLink';
 import {
   PenLine,
@@ -25,6 +25,7 @@ import type {
 import { checkNumericAnswer } from '../lib/learning';
 import { AssetImage, RichText } from './RichText';
 import type { FlagTarget } from './FlagModal';
+import { InlineDiscussBox } from './InlineDiscussBox';
 
 interface SubtaskUi {
   input: string;
@@ -47,6 +48,7 @@ export const ExerciseView: React.FC<{
   modules: ModuleData[];
   progress: ProgressData;
   discussIds: Set<string>;
+  discussNotes: Map<string, string>;
   reviewIds: Set<string>;
   onRecord: (
     moduleId: string,
@@ -56,13 +58,30 @@ export const ExerciseView: React.FC<{
     answer: string
   ) => Promise<void>;
   onFlag: (target: FlagTarget) => void;
-  onToggleDiscuss: (target: FlagTarget) => void;
+  onSaveDiscuss: (target: FlagTarget, note: string) => Promise<void>;
+  onRemoveDiscuss: (target: FlagTarget) => Promise<void>;
   onToggleReview: (target: FlagTarget) => void;
-}> = ({ modules, progress, discussIds, reviewIds, onRecord, onFlag, onToggleDiscuss, onToggleReview }) => {
+}> = ({
+  modules,
+  progress,
+  discussIds,
+  discussNotes,
+  reviewIds,
+  onRecord,
+  onFlag,
+  onSaveDiscuss,
+  onRemoveDiscuss,
+  onToggleReview,
+}) => {
   const [selectedModule, setSelectedModule] = useState('all');
   const [active, setActive] = useState<{ moduleId: string; exercise: Exercise } | null>(null);
+  const [discussOpen, setDiscussOpen] = useState(false);
   const [ui, setUi] = useState<Record<string, SubtaskUi>>({});
   const [copied, setCopied] = useState(false);
+
+  useEffect(() => {
+    setDiscussOpen(false);
+  }, [active?.exercise.id]);
 
   const stats = progress.exerciseStats ?? {};
   const filtered = useMemo(
@@ -150,9 +169,9 @@ export const ExerciseView: React.FC<{
             </button>
             <button
               type="button"
-              onClick={() => onToggleDiscuss(target)}
+              onClick={() => setDiscussOpen((v) => !v)}
               className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 ${
-                discussIds.has(exercise.id)
+                discussIds.has(exercise.id) || discussOpen
                   ? 'border-sky-500/60 bg-sky-500/15 text-sky-300'
                   : 'border-slate-800 bg-slate-900 text-slate-400 hover:text-sky-300'
               }`}
@@ -189,6 +208,34 @@ export const ExerciseView: React.FC<{
             <AssetImage moduleId={moduleId} imagePath={exercise.image} />
           </div>
         </div>
+
+        {discussOpen ? (
+          <InlineDiscussBox
+            target={target}
+            isAlreadyMarked={discussIds.has(exercise.id)}
+            existingNote={discussNotes.get(exercise.id)}
+            onSave={onSaveDiscuss}
+            onRemove={onRemoveDiscuss}
+            onClose={() => setDiscussOpen(false)}
+          />
+        ) : (
+          discussIds.has(exercise.id) &&
+          discussNotes.get(exercise.id) && (
+            <div className="flex items-start justify-between gap-3 rounded-xl border border-sky-500/30 bg-sky-500/10 px-4 py-3 text-xs text-sky-100">
+              <div>
+                <span className="font-semibold text-sky-300">Deine Besprechungs-Notiz: </span>
+                {discussNotes.get(exercise.id)}
+              </div>
+              <button
+                type="button"
+                onClick={() => setDiscussOpen(true)}
+                className="shrink-0 font-medium text-sky-300 hover:underline"
+              >
+                Bearbeiten
+              </button>
+            </div>
+          )
+        )}
 
         {exercise.subtasks.map((sub) => {
           const s = getUi(sub.id);

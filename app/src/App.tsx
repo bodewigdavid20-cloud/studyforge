@@ -42,7 +42,6 @@ import { GuideView, type GuideStartPreset } from './components/GuideView';
 import { QuizRunner, type QuizStartPreset } from './components/QuizRunner';
 import { ExerciseView } from './components/ExerciseView';
 import { FlagModal, type FlagTarget } from './components/FlagModal';
-import { DiscussModal } from './components/DiscussModal';
 import { ChatShortcutsModal } from './components/ChatShortcutsModal';
 import { MobileSyncModal } from './components/MobileSyncModal';
 import { MobileSyncPanel } from './components/MobileSyncPanel';
@@ -67,7 +66,6 @@ export const App: React.FC = () => {
   const [guidePreset, setGuidePreset] = useState<GuideStartPreset | null>(null);
   const [quizPreset, setQuizPreset] = useState<QuizStartPreset | null>(null);
   const [flagTarget, setFlagTarget] = useState<FlagTarget | null>(null);
-  const [discussTarget, setDiscussTarget] = useState<FlagTarget | null>(null);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [syncModalOpen, setSyncModalOpen] = useState(false);
   const [installPrompt, setInstallPrompt] = useState<BeforeInstallPromptEvent | null>(null);
@@ -560,10 +558,6 @@ export const App: React.FC = () => {
     }
   };
 
-  const handleToggleDiscuss = (target: FlagTarget) => {
-    setDiscussTarget(target);
-  };
-
   const handleSaveDiscuss = async (target: FlagTarget, note: string) => {
     if (!state) return;
     const items = state.discuss?.items ?? [];
@@ -835,6 +829,11 @@ export const App: React.FC = () => {
   const discussIds = new Set(
     (state?.discuss?.items ?? []).filter((i) => !i.resolved).map((i) => i.itemId)
   );
+  const discussNotes = new Map(
+    (state?.discuss?.items ?? [])
+      .filter((i) => !i.resolved && i.note)
+      .map((i) => [i.itemId, i.note as string])
+  );
   const reviewIds = new Set(
     (state?.review?.items ?? []).filter((i) => !i.resolved).map((i) => i.itemId)
   );
@@ -1062,7 +1061,9 @@ export const App: React.FC = () => {
               preset={guidePreset}
               onClearPreset={() => setGuidePreset(null)}
               discussIds={discussIds}
-              onToggleDiscuss={handleToggleDiscuss}
+              discussNotes={discussNotes}
+              onSaveDiscuss={handleSaveDiscuss}
+              onRemoveDiscuss={handleUnmarkDiscuss}
               reviewIds={reviewIds}
               onToggleReview={handleToggleReview}
               onToggleUnderstood={handleToggleGuideUnderstood}
@@ -1097,7 +1098,9 @@ export const App: React.FC = () => {
               onFinishQuiz={handleFinishQuiz}
               onFlag={setFlagTarget}
               discussIds={discussIds}
-              onToggleDiscuss={handleToggleDiscuss}
+              discussNotes={discussNotes}
+              onSaveDiscuss={handleSaveDiscuss}
+              onRemoveDiscuss={handleUnmarkDiscuss}
               reviewIds={reviewIds}
               onToggleReview={handleToggleReview}
             />
@@ -1125,10 +1128,12 @@ export const App: React.FC = () => {
               modules={state.modules}
               progress={state.progress}
               discussIds={discussIds}
+              discussNotes={discussNotes}
               reviewIds={reviewIds}
               onRecord={handleRecordSubtask}
               onFlag={setFlagTarget}
-              onToggleDiscuss={handleToggleDiscuss}
+              onSaveDiscuss={handleSaveDiscuss}
+              onRemoveDiscuss={handleUnmarkDiscuss}
               onToggleReview={handleToggleReview}
             />
           ) : (
@@ -1178,23 +1183,6 @@ export const App: React.FC = () => {
         target={flagTarget}
         onClose={() => setFlagTarget(null)}
         onSubmit={handleSubmitFlag}
-      />
-
-      <DiscussModal
-        target={discussTarget}
-        isAlreadyMarked={Boolean(
-          discussTarget &&
-            state?.discuss?.items.some((i) => i.itemId === discussTarget.itemId && !i.resolved)
-        )}
-        existingNote={
-          discussTarget
-            ? state?.discuss?.items.find((i) => i.itemId === discussTarget.itemId && !i.resolved)
-                ?.note
-            : undefined
-        }
-        onClose={() => setDiscussTarget(null)}
-        onSave={handleSaveDiscuss}
-        onRemove={handleUnmarkDiscuss}
       />
 
       {!isMobileOffline && state && (
