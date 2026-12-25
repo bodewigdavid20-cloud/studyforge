@@ -237,13 +237,13 @@ export function computeAllTopicMetrics(
 
         let rawScore = 0;
         if (cardAvg !== null && qAvg !== null) {
-          const cardComponent = cardAvg * (0.65 + 0.35 * cardCoverage);
-          const qComponent = qAvg * (0.65 + 0.35 * qCoverage);
+          const cardComponent = cardAvg * (0.35 + 0.65 * cardCoverage);
+          const qComponent = qAvg * (0.35 + 0.65 * qCoverage);
           rawScore = 0.4 * cardComponent + 0.6 * qComponent;
         } else if (qAvg !== null) {
-          rawScore = qAvg * (0.65 + 0.35 * qCoverage);
+          rawScore = qAvg * (0.35 + 0.65 * qCoverage);
         } else if (cardAvg !== null) {
-          rawScore = cardAvg * (0.65 + 0.35 * cardCoverage);
+          rawScore = cardAvg * (0.35 + 0.65 * cardCoverage);
         }
 
         masteryPercent = Math.max(0, Math.min(100, Math.round(rawScore * 100)));
