@@ -65,6 +65,7 @@ export interface Quiz {
   description?: string;
   topicIds?: string[];
   estimatedMinutes?: number;
+  archived?: boolean;
   questions: QuizQuestion[];
 }
 

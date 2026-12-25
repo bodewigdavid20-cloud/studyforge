@@ -34,10 +34,10 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Navigation (HTML): Network-first mit schnellem Offline-Fallback auf gecachte index.html
+  // Navigation (HTML): Network-first (ohne HTTP-Cache) mit schnellem Offline-Fallback auf gecachte index.html
   if (req.mode === 'navigate') {
     event.respondWith(
-      fetch(req)
+      fetch(new Request(req.url, { cache: 'no-cache' }))
         .then((res) => {
           const copy = res.clone();
           caches.open(CACHE_NAME).then((c) => c.put('./index.html', copy));

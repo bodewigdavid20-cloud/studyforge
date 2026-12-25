@@ -11,10 +11,31 @@ if (
   window.location.hostname !== 'localhost' &&
   window.location.hostname !== '127.0.0.1'
 ) {
+  let reloading = false;
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (reloading) return;
+    reloading = true;
+    window.location.reload();
+  });
+
   window.addEventListener('load', () => {
-    navigator.serviceWorker.register('./sw.js').catch(() => {
-      // Stiller Fallback falls SW nicht verfügbar
-    });
+    navigator.serviceWorker
+      .register('./sw.js', { updateViaCache: 'none' })
+      .then((reg) => {
+        const checkUpdate = () => {
+          if (navigator.onLine) {
+            reg.update().catch(() => {});
+          }
+        };
+        checkUpdate();
+        document.addEventListener('visibilitychange', () => {
+          if (document.visibilityState === 'visible') checkUpdate();
+        });
+        window.addEventListener('online', checkUpdate);
+      })
+      .catch(() => {
+        // Stiller Fallback falls SW nicht verfügbar
+      });
   });
 }
 
