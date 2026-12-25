@@ -66,23 +66,6 @@ export const GuideView: React.FC<{
 
   const guideStates = progress.guideStates ?? {};
 
-  const flatGuides = useMemo(() => {
-    const list: { moduleId: string; moduleTitle: string; topicTitle: string; guide: Guide }[] = [];
-    for (const mod of modules) {
-      if (selectedModule !== 'all' && mod.id !== selectedModule) continue;
-      const topicMap = new Map(mod.topics.map((t) => [t.id, t.title]));
-      for (const g of mod.guides ?? []) {
-        list.push({
-          moduleId: mod.id,
-          moduleTitle: mod.shortTitle || mod.title,
-          topicTitle: topicMap.get(g.topicId) || g.topicId,
-          guide: g,
-        });
-      }
-    }
-    return list;
-  }, [modules, selectedModule]);
-
   useEffect(() => {
     if (!preset) return;
     if (preset.moduleId) setSelectedModule(preset.moduleId);
@@ -169,7 +152,14 @@ export const GuideView: React.FC<{
 
             <button
               type="button"
-              onClick={() => setDiscussOpen((v) => !v)}
+              onClick={() => {
+                if (!isDiscussed) {
+                  void onSaveDiscuss(target, '');
+                  setDiscussOpen(true);
+                } else {
+                  setDiscussOpen((v) => !v);
+                }
+              }}
               className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 font-medium transition ${
                 isDiscussed || discussOpen
                   ? 'border-sky-500/60 bg-sky-500/15 text-sky-300'
@@ -334,41 +324,45 @@ export const GuideView: React.FC<{
   };
 
   return (
-    <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-slate-800 bg-slate-900/80 p-6">
-        <div>
-          <h2 className="flex items-center gap-2 text-xl font-bold text-white">
-            <BookOpen className="h-5 w-5 text-indigo-400" /> Erklärseiten &amp; interaktive Grafiken
-          </h2>
-          <p className="mt-1 text-sm text-slate-400">
-            Für Themen, bei denen du dir Zusammenhänge visuell erschließen willst – mit Slidern, Kennlinien und
-            kompakten Zusammenfassungen. (Schnelle Einheiten- &amp; Formelabfragen findest du im Bahn-Quiz!)
-          </p>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-3">
-          <select
-            value={selectedModule}
-            onChange={(e) => setSelectedModule(e.target.value)}
-            className="rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2 text-sm text-white focus:border-indigo-500 focus:outline-none"
-          >
-            <option value="all">Alle Fächer ({flatGuides.length})</option>
-            {modules.map((m) => (
-              <option key={m.id} value={m.id}>
-                {m.title}
-              </option>
-            ))}
-          </select>
-
+    <div className="space-y-4">
+      {/* Kompakte Fach-Auswahl (ohne langen Erklärtext) */}
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center gap-1.5">
           <button
             type="button"
-            onClick={copyNewGuidePrompt}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-indigo-500/40 bg-indigo-500/10 px-3.5 py-2 text-xs font-medium text-indigo-300 hover:bg-indigo-500/20"
+            onClick={() => setSelectedModule('all')}
+            className={`rounded-xl px-3 py-1.5 text-xs font-semibold transition ${
+              selectedModule === 'all'
+                ? 'bg-indigo-600 text-white shadow shadow-indigo-600/25'
+                : 'border border-slate-800 bg-slate-900/80 text-slate-300 hover:border-slate-700 hover:text-white'
+            }`}
           >
-            {copiedPrompt ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
-            {copiedPrompt ? 'Chat-Befehl kopiert!' : 'Neue Erklärseite im Chat anfordern'}
+            Alle
           </button>
+          {modules.map((m) => (
+            <button
+              key={m.id}
+              type="button"
+              onClick={() => setSelectedModule(m.id)}
+              className={`rounded-xl px-3 py-1.5 text-xs font-semibold transition ${
+                selectedModule === m.id
+                  ? 'bg-indigo-600 text-white shadow shadow-indigo-600/25'
+                  : 'border border-slate-800 bg-slate-900/80 text-slate-300 hover:border-slate-700 hover:text-white'
+              }`}
+            >
+              {m.shortTitle || m.title}
+            </button>
+          ))}
         </div>
+
+        <button
+          type="button"
+          onClick={copyNewGuidePrompt}
+          className="hidden sm:inline-flex items-center gap-1.5 rounded-xl border border-slate-800 bg-slate-900/80 px-3 py-1.5 text-xs font-medium text-slate-300 hover:border-indigo-500/40 hover:text-indigo-200"
+        >
+          {copiedPrompt ? <Check className="h-3.5 w-3.5 text-emerald-400" /> : <Copy className="h-3.5 w-3.5" />}
+          {copiedPrompt ? 'Kopiert!' : 'Neue Erklärseite'}
+        </button>
       </div>
 
       <div className="space-y-6">

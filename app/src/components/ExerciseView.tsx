@@ -1,7 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { SourceLink } from './SourceLink';
 import {
-  PenLine,
   Clock,
   Lightbulb,
   Eye,
@@ -169,7 +168,14 @@ export const ExerciseView: React.FC<{
             </button>
             <button
               type="button"
-              onClick={() => setDiscussOpen((v) => !v)}
+              onClick={() => {
+                if (!discussIds.has(exercise.id)) {
+                  void onSaveDiscuss(target, '');
+                  setDiscussOpen(true);
+                } else {
+                  setDiscussOpen((v) => !v);
+                }
+              }}
               className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 ${
                 discussIds.has(exercise.id) || discussOpen
                   ? 'border-sky-500/60 bg-sky-500/15 text-sky-300'
@@ -385,39 +391,45 @@ export const ExerciseView: React.FC<{
   }
 
   return (
-    <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-slate-800 bg-slate-900/80 p-6">
-        <div>
-          <h2 className="flex items-center gap-2 text-xl font-bold text-white">
-            <PenLine className="h-5 w-5 text-amber-400" /> Übungen (Schreibtisch · Klausurnah)
-          </h2>
-          <p className="mt-1 text-sm text-slate-400">
-            Mehrteilige Aufgaben wie auf dem Übungsblatt – mit Stift, Papier oder Taschenrechner. Rechenergebnisse
-            werden geprüft, Herleitungen vergleichst du mit der Musterlösung.
-          </p>
-        </div>
-        <div className="flex flex-wrap items-center gap-3">
-          <select
-            value={selectedModule}
-            onChange={(e) => setSelectedModule(e.target.value)}
-            className="rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2 text-sm text-white focus:border-indigo-500 focus:outline-none"
-          >
-            <option value="all">Alle Fächer</option>
-            {modules.map((m) => (
-              <option key={m.id} value={m.id}>
-                {m.title}
-              </option>
-            ))}
-          </select>
+    <div className="space-y-4">
+      {/* Kompakte Fach-Auswahl (ohne langen Erklärtext) */}
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center gap-1.5">
           <button
             type="button"
-            onClick={copyPrompt}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-indigo-500/40 bg-indigo-500/10 px-3.5 py-2 text-xs font-medium text-indigo-300 hover:bg-indigo-500/20"
+            onClick={() => setSelectedModule('all')}
+            className={`rounded-xl px-3 py-1.5 text-xs font-semibold transition ${
+              selectedModule === 'all'
+                ? 'bg-indigo-600 text-white shadow shadow-indigo-600/25'
+                : 'border border-slate-800 bg-slate-900/80 text-slate-300 hover:border-slate-700 hover:text-white'
+            }`}
           >
-            {copied ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
-            {copied ? 'Chat-Befehl kopiert!' : 'Neue Übung im Chat anfordern'}
+            Alle
           </button>
+          {modules.map((m) => (
+            <button
+              key={m.id}
+              type="button"
+              onClick={() => setSelectedModule(m.id)}
+              className={`rounded-xl px-3 py-1.5 text-xs font-semibold transition ${
+                selectedModule === m.id
+                  ? 'bg-indigo-600 text-white shadow shadow-indigo-600/25'
+                  : 'border border-slate-800 bg-slate-900/80 text-slate-300 hover:border-slate-700 hover:text-white'
+              }`}
+            >
+              {m.shortTitle || m.title}
+            </button>
+          ))}
         </div>
+
+        <button
+          type="button"
+          onClick={copyPrompt}
+          className="hidden sm:inline-flex items-center gap-1.5 rounded-xl border border-slate-800 bg-slate-900/80 px-3 py-1.5 text-xs font-medium text-slate-300 hover:border-indigo-500/40 hover:text-indigo-200"
+        >
+          {copied ? <Check className="h-3.5 w-3.5 text-emerald-400" /> : <Copy className="h-3.5 w-3.5" />}
+          {copied ? 'Kopiert!' : 'Neue Übung'}
+        </button>
       </div>
 
       {filtered.map((mod) => {

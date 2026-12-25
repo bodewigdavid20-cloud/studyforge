@@ -481,7 +481,20 @@ export const QuizRunner: React.FC<{
                       <button
                         type="button"
                         onClick={() => {
-                          if (discussOpenId === q.id) {
+                          if (!isMarked) {
+                            void onSaveDiscuss(
+                              {
+                                itemType: 'question',
+                                itemId: q.id,
+                                itemPreview: q.question.slice(0, 120),
+                                moduleId: entry.moduleId,
+                                topicId: q.topicId,
+                              },
+                              ''
+                            );
+                            setExpandedSummaryIdx(idx);
+                            setDiscussOpenId(q.id);
+                          } else if (discussOpenId === q.id) {
                             setDiscussOpenId(null);
                           } else {
                             setExpandedSummaryIdx(idx);
@@ -997,7 +1010,23 @@ export const QuizRunner: React.FC<{
                   </button>
                   <button
                     type="button"
-                    onClick={() => setDiscussOpenId((prev) => (prev === q.id ? null : q.id))}
+                    onClick={() => {
+                      if (!discussIds.has(q.id)) {
+                        void onSaveDiscuss(
+                          {
+                            itemType: 'question',
+                            itemId: q.id,
+                            itemPreview: q.question.slice(0, 120),
+                            moduleId: active.moduleId,
+                            topicId: q.topicId,
+                          },
+                          ''
+                        );
+                        setDiscussOpenId(q.id);
+                      } else {
+                        setDiscussOpenId((prev) => (prev === q.id ? null : q.id));
+                      }
+                    }}
                     className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-xs font-medium ${
                       discussIds.has(q.id) || discussOpenId === q.id
                         ? 'border-sky-500/60 bg-sky-500/20 text-sky-200'
