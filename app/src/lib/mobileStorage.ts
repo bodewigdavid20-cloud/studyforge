@@ -1,4 +1,5 @@
 import type {
+  FirebaseSyncConfig,
   MobileSyncBundle,
   MobileSyncDelta,
   WorkspaceState,
@@ -8,6 +9,7 @@ const DB_NAME = 'studyforge-offline-db';
 const DB_VERSION = 1;
 const STORE_NAME = 'kv';
 const STATE_KEY = 'mobile-offline-record';
+const FIREBASE_CFG_KEY = 'studyforge-firebase-config';
 
 export interface MobileOfflineRecord {
   workspace: WorkspaceState;
@@ -15,7 +17,73 @@ export interface MobileOfflineRecord {
   pcOrigin: string;
   lastImportedAt: string | null;
   lastSyncedAt: string | null;
+  cloudBundleVersion?: string | null;
   pendingDelta: MobileSyncDelta;
+}
+
+export function loadMobileFirebaseConfig(): FirebaseSyncConfig | null {
+  try {
+    const raw = localStorage.getItem(FIREBASE_CFG_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as FirebaseSyncConfig;
+    if (!parsed || !parsed.apiKey || !parsed.projectId) return null;
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+export function saveMobileFirebaseConfig(cfg: FirebaseSyncConfig | null): void {
+  try {
+    if (!cfg) {
+      localStorage.removeItem(FIREBASE_CFG_KEY);
+    } else {
+      localStorage.setItem(FIREBASE_CFG_KEY, JSON.stringify(cfg));
+    }
+  } catch {
+    // ignore storage errors
+  }
+}
+
+/**
+ * Entfernt exakt die bereits erfolgreich in die Cloud übertragenen Einträge aus current,
+ * sodass neue Klicks während des Uploads niemals verloren gehen.
+ */
+export function subtractUploadedDelta(
+  current: MobileSyncDelta,
+  uploaded: MobileSyncDelta
+): MobileSyncDelta {
+  const upQ = new Set(uploaded.questionEvents.map((e) => e.id));
+  const upEx = new Set((uploaded.exerciseEvents ?? []).map((e) => e.id));
+  const upQz = new Set(uploaded.quizHistory.map((e) => e.id));
+  const upDiscAdd = new Set(uploaded.discussAdds.map((e) => e.id));
+  const upDiscRem = new Set(uploaded.discussRemovedItemIds);
+  const upRevAdd = new Set((uploaded.reviewAdds ?? []).map((e) => e.id));
+  const upRevRem = new Set(uploaded.reviewRemovedItemIds ?? []);
+  const upUx = new Set((uploaded.uxNoteAdds ?? []).map((e) => e.id));
+  const upFlag = new Set(uploaded.flagAdds.map((e) => e.id));
+
+  const remainingGuides: MobileSyncDelta['guideStates'] = {};
+  for (const [gid, st] of Object.entries(current.guideStates)) {
+    const upSt = uploaded.guideStates[gid];
+    if (!upSt || upSt.lastVisitedAt !== st.lastVisitedAt || upSt.understood !== st.understood) {
+      remainingGuides[gid] = st;
+    }
+  }
+
+  return {
+    ...current,
+    questionEvents: current.questionEvents.filter((e) => !upQ.has(e.id)),
+    exerciseEvents: (current.exerciseEvents ?? []).filter((e) => !upEx.has(e.id)),
+    quizHistory: current.quizHistory.filter((e) => !upQz.has(e.id)),
+    guideStates: remainingGuides,
+    discussAdds: current.discussAdds.filter((e) => !upDiscAdd.has(e.id)),
+    discussRemovedItemIds: current.discussRemovedItemIds.filter((id) => !upDiscRem.has(id)),
+    reviewAdds: (current.reviewAdds ?? []).filter((e) => !upRevAdd.has(e.id)),
+    reviewRemovedItemIds: (current.reviewRemovedItemIds ?? []).filter((id) => !upRevRem.has(id)),
+    uxNoteAdds: (current.uxNoteAdds ?? []).filter((e) => !upUx.has(e.id)),
+    flagAdds: current.flagAdds.filter((e) => !upFlag.has(e.id)),
+  };
 }
 
 export function createEmptyDelta(): MobileSyncDelta {

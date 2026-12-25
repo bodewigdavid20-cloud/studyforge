@@ -304,11 +304,37 @@ export interface MobileSyncDelta {
   flagAdds: FlagEntry[];
 }
 
+export interface FirebaseSyncConfig {
+  enabled: boolean;
+  apiKey: string;
+  authDomain: string;
+  projectId: string;
+  appId?: string;
+  email: string;
+  password: string;
+}
+
+export type CloudSyncState =
+  | 'disabled'
+  | 'offline'
+  | 'connecting'
+  | 'syncing'
+  | 'synced'
+  | 'error';
+
+export interface CloudSyncStatus {
+  state: CloudSyncState;
+  lastSyncedAt: string | null;
+  message?: string;
+  pendingCount?: number;
+}
+
 export interface SyncInfoResponse {
   lanIps: string[];
   lanInterfaces?: { name: string; ip: string }[];
   port: number;
   pwaUrl: string;
+  firebase?: FirebaseSyncConfig | null;
 }
 
 export interface FlagEntry {

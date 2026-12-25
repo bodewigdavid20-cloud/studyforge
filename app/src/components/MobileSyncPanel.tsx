@@ -11,13 +11,21 @@ import {
   CheckSquare,
   BookOpen,
   PenLine,
+  Cloud,
+  CloudOff,
+  Trash2,
 } from 'lucide-react';
-import type { MobileSyncBundle } from '../types';
+import type {
+  CloudSyncStatus,
+  FirebaseSyncConfig,
+  MobileSyncBundle,
+} from '../types';
 import {
   countPendingChanges,
   type MobileOfflineRecord,
 } from '../lib/mobileStorage';
 import { encodeSyncPayload } from '../lib/syncCodec';
+import { isFirebaseConfigComplete } from '../lib/firebaseSync';
 
 export const MobileSyncPanel: React.FC<{
   record: MobileOfflineRecord | null;
@@ -25,7 +33,21 @@ export const MobileSyncPanel: React.FC<{
   onImportBundle: (bundle: MobileSyncBundle) => Promise<void>;
   canInstallPwa: boolean;
   onInstallPwa: () => void;
-}> = ({ record, onUpdatePcOrigin, onImportBundle, canInstallPwa, onInstallPwa }) => {
+  firebaseConfig?: FirebaseSyncConfig | null;
+  cloudStatus?: CloudSyncStatus;
+  onSaveFirebaseConfig?: (cfg: FirebaseSyncConfig | null) => Promise<void>;
+  onCloudSyncNow?: () => Promise<void>;
+}> = ({
+  record,
+  onUpdatePcOrigin,
+  onImportBundle,
+  canInstallPwa,
+  onInstallPwa,
+  firebaseConfig,
+  cloudStatus,
+  onSaveFirebaseConfig,
+  onCloudSyncNow,
+}) => {
   const [pcOriginInput, setPcOriginInput] = useState(record?.pcOrigin || '');
   const [syncing, setSyncing] = useState(false);
   const [error, setError] = useState('');
@@ -45,6 +67,8 @@ export const MobileSyncPanel: React.FC<{
   const exerciseCount =
     record?.workspace.modules.reduce((acc, m) => acc + (m.exercises?.length ?? 0), 0) ?? 0;
 
+  const hasCloudSync = isFirebaseConfigComplete(firebaseConfig);
+
   const handlePushToPc = async () => {
     if (!record) return;
     const cleanOrigin = pcOriginInput.trim().replace(/\/+$/, '');
@@ -60,7 +84,6 @@ export const MobileSyncPanel: React.FC<{
       const returnUrl = `${window.location.origin}${window.location.pathname}`;
       const target = `${cleanOrigin}/sync-push#payload=${encoded}&return=${encodeURIComponent(returnUrl)}`;
       window.location.href = target;
-      // Falls der PC nicht erreichbar ist (Firewall/IP), Button nach 6s wieder freigeben
       setTimeout(() => {
         setSyncing(false);
         setError(
@@ -113,7 +136,9 @@ export const MobileSyncPanel: React.FC<{
             <Smartphone className="h-5 w-5 text-indigo-300 shrink-0" />
             <div className="text-xs">
               <div className="font-semibold text-white">Als Offline-App installieren</div>
-              <div className="text-indigo-200/80">Startet wie eine native App – auch im Flugmodus in der Bahn.</div>
+              <div className="text-indigo-200/80">
+                Startet wie eine native App – auch im Flugmodus in der Bahn.
+              </div>
             </div>
           </div>
           <button
@@ -126,11 +151,98 @@ export const MobileSyncPanel: React.FC<{
         </div>
       )}
 
-      {/* Offline-Paket Status */}
+      {/* === AUTOMATISCHER CLOUD-SYNC (FIREBASE) === */}
+      <div className="rounded-2xl border border-slate-800 bg-slate-900/85 p-5 space-y-3.5">
+        <div className="flex items-center justify-between gap-2">
+          <h2 className="flex items-center gap-2 text-base font-bold text-white">
+            {cloudStatus?.state === 'offline' ? (
+              <CloudOff className="h-5 w-5 text-amber-400" />
+            ) : (
+              <Cloud className="h-5 w-5 text-emerald-400" />
+            )}
+            Automatischer Cloud-Sync
+          </h2>
+          <span
+            className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
+              hasCloudSync
+                ? cloudStatus?.state === 'offline'
+                  ? 'bg-amber-500/15 text-amber-300'
+                  : cloudStatus?.state === 'error'
+                  ? 'bg-rose-500/15 text-rose-300'
+                  : 'bg-emerald-500/15 text-emerald-300'
+                : 'bg-slate-800 text-slate-400'
+            }`}
+          >
+            {!hasCloudSync
+              ? 'Nicht gekoppelt'
+              : cloudStatus?.state === 'offline'
+              ? 'Offline (wartet)'
+              : cloudStatus?.state === 'syncing' || cloudStatus?.state === 'connecting'
+              ? 'Synchronisiere...'
+              : cloudStatus?.state === 'error'
+              ? 'Fehler'
+              : 'Aktiv'}
+          </span>
+        </div>
+
+        {hasCloudSync ? (
+          <div className="space-y-3">
+            <p className="text-xs leading-relaxed text-slate-300">
+              Verbunden mit <code className="text-emerald-300">{firebaseConfig.projectId}</code>.
+              Antworten &amp; neue Lernpakete synchronisieren sich <strong>automatisch</strong>{' '}
+              sobald du Internet hast – offline in der Bahn läuft alles lokal weiter.
+            </p>
+            {cloudStatus?.message && (
+              <div
+                className={`rounded-xl border px-3 py-2 text-xs ${
+                  cloudStatus.state === 'error'
+                    ? 'border-rose-500/40 bg-rose-500/10 text-rose-200'
+                    : 'border-slate-800 bg-slate-950/70 text-slate-300'
+                }`}
+              >
+                {cloudStatus.message}
+              </div>
+            )}
+            <div className="flex flex-wrap gap-2">
+              {onCloudSyncNow && (
+                <button
+                  type="button"
+                  onClick={() => void onCloudSyncNow()}
+                  className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-emerald-600 px-3.5 py-2.5 text-xs font-bold text-white hover:bg-emerald-500"
+                >
+                  <RefreshCw
+                    className={`h-3.5 w-3.5 ${
+                      cloudStatus?.state === 'syncing' ? 'animate-spin' : ''
+                    }`}
+                  />
+                  Jetzt synchronisieren
+                </button>
+              )}
+              {onSaveFirebaseConfig && (
+                <button
+                  type="button"
+                  onClick={() => void onSaveFirebaseConfig(null)}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-800 px-3 py-2.5 text-xs text-slate-300 hover:border-rose-500/40 hover:text-rose-300"
+                >
+                  <Trash2 className="h-3.5 w-3.5" /> Trennen
+                </button>
+              )}
+            </div>
+          </div>
+        ) : (
+          <p className="text-xs leading-relaxed text-slate-400">
+            Für automatischen Sync ohne Klicks (über WLAN &amp; Mobilfunk): Öffne am PC{' '}
+            <strong className="text-slate-200">„Handy-Sync“ → Cloud Auto-Sync (Firebase)</strong>{' '}
+            und scanne einmalig den Kopplungs-QR-Code.
+          </p>
+        )}
+      </div>
+
+      {/* Offline-Paket Status & WLAN-Fallback */}
       <div className="rounded-2xl border border-slate-800 bg-slate-900/85 p-5 space-y-4">
         <div className="flex items-center justify-between gap-2">
-          <h2 className="flex items-center gap-2 text-lg font-bold text-white">
-            <Wifi className="h-5 w-5 text-emerald-400" /> Handy-Offline-Sync
+          <h2 className="flex items-center gap-2 text-base font-bold text-white">
+            <Wifi className="h-5 w-5 text-indigo-400" /> Offline-Speicher &amp; WLAN-Sync
           </h2>
           <span className="rounded-full bg-emerald-500/15 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-300">
             Offline bereit
@@ -168,7 +280,7 @@ export const MobileSyncPanel: React.FC<{
               )}
               {record.lastSyncedAt && (
                 <div>
-                  Letzter Rück-Sync zum PC: {new Date(record.lastSyncedAt).toLocaleString('de-DE')}
+                  Letzter Rück-Sync: {new Date(record.lastSyncedAt).toLocaleString('de-DE')}
                 </div>
               )}
             </div>
@@ -185,12 +297,15 @@ export const MobileSyncPanel: React.FC<{
                 {pending > 0 ? (
                   <>
                     <RefreshCw className="h-4 w-4 text-amber-300" />
-                    <span className="text-amber-200">{pending} ungesyncte Änderung(en) für den PC</span>
+                    <span className="text-amber-200">
+                      {pending} ungesyncte Änderung(en){' '}
+                      {hasCloudSync ? '(gehen bei Internet automatisch raus)' : 'für den PC'}
+                    </span>
                   </>
                 ) : (
                   <>
                     <CheckCircle2 className="h-4 w-4 text-emerald-400" />
-                    <span className="text-emerald-300">Alles mit dem PC synchronisiert!</span>
+                    <span className="text-emerald-300">Alles synchronisiert!</span>
                   </>
                 )}
               </div>
@@ -200,18 +315,19 @@ export const MobileSyncPanel: React.FC<{
                   <span>· {record.pendingDelta.exerciseEvents?.length ?? 0} Übungen</span>
                   <span>· {record.pendingDelta.quizHistory.length} Quiz-Läufe</span>
                   <span className="inline-flex items-center gap-0.5">
-                    · <Bookmark className="h-3 w-3" /> {record.pendingDelta.discussAdds.length} Besprechen
+                    · <Bookmark className="h-3 w-3" /> {record.pendingDelta.discussAdds.length}{' '}
+                    Besprechen
                   </span>
                   <span>· {Object.keys(record.pendingDelta.guideStates).length} Erklärseiten</span>
                 </div>
               )}
             </div>
 
-            {/* Rück-Sync an PC im WLAN */}
+            {/* Rück-Sync an PC im WLAN (Backup) */}
             <div className="space-y-3 border-t border-slate-800 pt-4">
               <label className="block">
                 <span className="mb-1 block text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-                  PC-Adresse im Heim-WLAN
+                  PC-Adresse im Heim-WLAN (optionales Backup)
                 </span>
                 <input
                   type="url"
@@ -226,14 +342,14 @@ export const MobileSyncPanel: React.FC<{
                 type="button"
                 disabled={syncing || pending === 0}
                 onClick={handlePushToPc}
-                className="flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-500 px-4 py-3.5 text-sm font-bold text-slate-950 shadow-lg shadow-emerald-500/20 hover:bg-emerald-400 disabled:opacity-40"
+                className="flex w-full items-center justify-center gap-2 rounded-xl bg-slate-800 border border-slate-700 px-4 py-3 text-xs font-bold text-slate-100 hover:bg-slate-700 disabled:opacity-40"
               >
                 <Wifi className="h-4 w-4" />
                 {syncing
                   ? 'Verbinde mit PC...'
                   : pending > 0
-                  ? `Fortschritt jetzt mit PC synchronisieren (${pending})`
-                  : 'Keine neuen Änderungen zum Synchronisieren'}
+                  ? `Fortschritt per WLAN an PC senden (${pending})`
+                  : 'Keine neuen Änderungen für WLAN-Sync'}
               </button>
 
               {pcOriginInput && (
@@ -250,9 +366,9 @@ export const MobileSyncPanel: React.FC<{
           <div className="rounded-xl border border-dashed border-slate-700 bg-slate-950/60 p-5 text-center space-y-2">
             <p className="text-sm font-semibold text-white">Noch kein Lernpaket auf diesem Handy</p>
             <p className="text-xs leading-relaxed text-slate-400">
-              Starte StudyForge am PC (<code className="text-slate-200">start.bat</code>), klicke oben auf{' '}
-              <strong className="text-indigo-300">„Handy-Sync“</strong>, wähle deine Inhalte (Quizze, Erklärseiten &amp; Übungen)
-              aus und scanne im WLAN den QR-Code – oder importiere hier eine Paketdatei.
+              Scanne am PC unter <strong className="text-emerald-300">„Handy-Sync“</strong> den
+              Firebase-Kopplungs-QR-Code (oder den WLAN-QR-Code), um deine Lerninhalte offline
+              herunterzuladen.
             </p>
           </div>
         )}

@@ -51,3 +51,55 @@ Mit dieser Einrichtung bekommst du eine **echte, offline-fähige Android-App** (
 1. Am PC läuft StudyForge (`start.bat`).
 2. In der Handy-App auf den Tab **„PC-Sync“** tippen (zeigt die Zahl der ungesyncten Änderungen) → **„Fortschritt jetzt mit PC synchronisieren“**.
 3. Dein Lernstand, neue Problemfragen und alle **„Besprechen“**-Markierungen werden verlustfrei (ohne Duplikate!) in `data/progress.json`, `data/discuss.json` und `data/flags.json` zusammengeführt.
+
+---
+
+## Automatischer Cloud-Sync über Firebase (ohne Klicks, wie WhatsApp – 100 % offline-fähig!)
+
+Mit Firebase synchronisieren PC und Handy **vollautomatisch im Hintergrund** (auch über Mobilfunk und selbst wenn der PC aus ist). In der Bahn läuft trotzdem alles **100 % offline** weiter – sobald wieder Netz da ist, gleicht sich alles still ab.
+
+> **Kosten & Datenschutz:** Kostenloser **Spark-Tarif (0 €, keine Kreditkarte nötig)**. Deine Zugangsdaten liegen lokal in `config.json` (durch `.gitignore` vom GitHub-Upload ausgeschlossen), und die Firestore-Regel erlaubt **ausschließlich deinem eigenen Login** den Zugriff.
+
+### Einmalige Einrichtung in Firebase (ca. 5 Minuten)
+
+#### 1. Projekt erstellen
+1. Öffne [console.firebase.google.com](https://console.firebase.google.com) und melde dich mit deinem Google-Konto an.
+2. Klicke auf **„Projekt hinzufügen“** (z. B. Name `studyforge-sync`).
+3. **Google Analytics** kannst du **ausschalten** → **Projekt erstellen**.
+
+#### 2. Login (Authentication) aktivieren
+1. Links im Menü: **Erstellen → Authentication** → **Jetzt starten**.
+2. Unter **Anmeldemethode** auf **E-Mail/Passwort** klicken → **Aktivieren** → **Speichern**.
+3. Oben auf den Tab **Nutzer (Users)** wechseln → **Nutzer hinzufügen**.
+4. Eine E-Mail und ein Passwort für deinen persönlichen StudyForge-Sync vergeben → **Nutzer hinzufügen**.
+
+#### 3. Datenbank (Firestore) aktivieren & absichern
+1. Links im Menü: **Erstellen → Firestore Database** → **Datenbank erstellen**.
+2. Standort wählen (z. B. `eur3 (europe-west)` oder `europe-west3`) → **Weiter**.
+3. **Im Produktionsmodus starten** wählen → **Erstellen**.
+4. Oben auf den Tab **Regeln (Rules)** wechseln, den Inhalt komplett durch diese 6 Zeilen ersetzen und auf **Veröffentlichen** klicken:
+   ```javascript
+   rules_version = '2';
+   service cloud.firestore {
+     match /databases/{database}/documents {
+       match /users/{userId}/{document=**} {
+         allow read, write: if request.auth != null && request.auth.uid == userId;
+       }
+     }
+   }
+   ```
+
+#### 4. Web-App-Config kopieren & in StudyForge eintragen
+1. Klicke oben links auf das **Zahnrad-Symbol** neben *Projektübersicht* → **Projekteinstellungen**.
+2. Scrolle nach unten zu **Deine Apps** → klicke auf das **Web-Symbol `</>`**.
+3. App-Nickname z. B. `studyforge` eingeben → **App registrieren** (Firebase Hosting *nicht* anhaken).
+4. Kopiere den Block `const firebaseConfig = { ... };`.
+5. Öffne StudyForge am PC (`start.bat`) → oben rechts **„Handy-Sync“** → Tab **„Cloud Auto-Sync (Firebase)“**:
+   - Füge das kopierte `firebaseConfig`-Snippet ins Import-Feld ein.
+   - Trage deine E-Mail & dein Passwort aus Schritt 2 ein.
+   - Klicke auf **„Verbindung testen & Auto-Sync aktivieren“**.
+
+#### 5. Handy einmalig koppeln (1 QR-Scan)
+1. Pushe die aktualisierte App einmal kurz zu GitHub (`git add app HANDY-SYNC.md && git commit -m "Firebase Auto-Sync" && git push`), damit deine GitHub-Pages-PWA das neue Feature hat.
+2. Scanne am PC im Tab **„Cloud Auto-Sync (Firebase)“** einmalig den **Kopplungs-QR-Code** mit deinem Handy.
+3. Fertig! Ab jetzt synchronisieren sich neue Quizze, Erklärseiten, Übungen und dein Lernfortschritt **komplett automatisch ohne Klicks** – und offline in der Bahn funktioniert alles wie gewohnt weiter.

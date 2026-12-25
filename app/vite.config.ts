@@ -260,6 +260,71 @@ function saveConfiguredPwaUrl(pwaUrl: string) {
   writeJsonAtomic(CONFIG_FILE, cfg);
 }
 
+interface StoredFirebaseConfig {
+  enabled: boolean;
+  apiKey: string;
+  authDomain: string;
+  projectId: string;
+  appId?: string;
+  email: string;
+  password: string;
+}
+
+function getConfiguredFirebaseSync(): StoredFirebaseConfig | null {
+  const cfg = readJsonSafe<{ mobileSync?: { firebase?: StoredFirebaseConfig | null } }>(
+    CONFIG_FILE,
+    {}
+  );
+  const fb = cfg.mobileSync?.firebase;
+  if (!fb || !fb.apiKey || !fb.projectId) return null;
+  return {
+    enabled: Boolean(fb.enabled),
+    apiKey: String(fb.apiKey || '').trim(),
+    authDomain: String(fb.authDomain || '').trim(),
+    projectId: String(fb.projectId || '').trim(),
+    appId: fb.appId ? String(fb.appId).trim() : '',
+    email: String(fb.email || '').trim(),
+    password: String(fb.password || ''),
+  };
+}
+
+function saveConfiguredFirebaseSync(firebase: StoredFirebaseConfig | null) {
+  const cfg = readJsonSafe<Record<string, unknown>>(CONFIG_FILE, {});
+  const mobileSync = (cfg.mobileSync as Record<string, unknown> | undefined) || {};
+  if (!firebase) {
+    delete mobileSync.firebase;
+    cfg.mobileSync = mobileSync;
+  } else {
+    cfg.mobileSync = {
+      ...mobileSync,
+      firebase: {
+        enabled: Boolean(firebase.enabled),
+        apiKey: String(firebase.apiKey || '').trim(),
+        authDomain: String(firebase.authDomain || '').trim(),
+        projectId: String(firebase.projectId || '').trim(),
+        appId: firebase.appId ? String(firebase.appId).trim() : '',
+        email: String(firebase.email || '').trim(),
+        password: String(firebase.password || ''),
+      },
+    };
+  }
+  writeJsonAtomic(CONFIG_FILE, cfg);
+}
+
+function computeBundleVersionHash(bundle: ReturnType<typeof buildMobileBundle>): string {
+  const stable = {
+    modules: bundle.modules,
+    assets: bundle.assets,
+    progress: bundle.progress,
+    discuss: bundle.discuss,
+    review: bundle.review,
+    uxNotes: bundle.uxNotes,
+    flags: bundle.flags,
+    analysis: bundle.analysis,
+  };
+  return crypto.createHash('sha256').update(JSON.stringify(stable)).digest('hex').slice(0, 20);
+}
+
 function buildMobileBundle(opts: {
   quizIds?: string[];
   guideIds?: string[];
@@ -743,6 +808,7 @@ function attachApiMiddleware(middlewares: {
         lanInterfaces,
         port: Number(req.headers.host?.split(':')[1] || 5173),
         pwaUrl: getConfiguredPwaUrl(),
+        firebase: getConfiguredFirebaseSync(),
       });
       return;
     }
@@ -755,6 +821,35 @@ function attachApiMiddleware(middlewares: {
         sendJson(res, 200, { ok: true, pwaUrl: cleaned });
       } catch (err) {
         sendJson(res, 400, { ok: false, error: String(err) });
+      }
+      return;
+    }
+
+    if (urlPath === '/api/sync/firebase-config' && req.method === 'POST') {
+      try {
+        const body = JSON.parse(await readBody(req)) as { firebase?: StoredFirebaseConfig | null };
+        saveConfiguredFirebaseSync(body.firebase ?? null);
+        sendJson(res, 200, { ok: true, firebase: getConfiguredFirebaseSync() });
+      } catch (err) {
+        sendJson(res, 400, { ok: false, error: String(err) });
+      }
+      return;
+    }
+
+    if (urlPath === '/api/sync/cloud-bundle' && req.method === 'GET') {
+      try {
+        const hashOnly = parsedUrl.searchParams.get('hashOnly') === '1';
+        const defaultIp = getLanIpv4Addresses()[0] || 'localhost';
+        const port = Number(req.headers.host?.split(':')[1] || 5173);
+        const bundle = buildMobileBundle({ pcOrigin: `http://${defaultIp}:${port}` });
+        const version = computeBundleVersionHash(bundle);
+        if (hashOnly) {
+          sendJson(res, 200, { ok: true, version });
+        } else {
+          sendJson(res, 200, { ok: true, version, bundle });
+        }
+      } catch (err) {
+        sendJson(res, 500, { ok: false, error: String(err) });
       }
       return;
     }

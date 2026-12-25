@@ -9,11 +9,15 @@ import {
   GraduationCap,
   Smartphone,
   Wifi,
+  Cloud,
+  CloudOff,
 } from 'lucide-react';
 import type {
   Exercise,
   ExerciseSubtask,
+  FirebaseSyncConfig,
   MobileSyncBundle,
+  MobileSyncDelta,
   ProgressData,
   QuizQuestion,
   SubtaskStatus,
@@ -27,9 +31,12 @@ import {
   createEmptyDelta,
   createRecordFromBundle,
   loadMobileRecord,
+  saveMobileFirebaseConfig,
   saveMobileRecord,
+  subtractUploadedDelta,
   type MobileOfflineRecord,
 } from './lib/mobileStorage';
+import { useFirebaseAutoSync } from './lib/useFirebaseAutoSync';
 import { DashboardView } from './components/DashboardView';
 import { GuideView, type GuideStartPreset } from './components/GuideView';
 import { QuizRunner, type QuizStartPreset } from './components/QuizRunner';
@@ -65,6 +72,9 @@ export const App: React.FC = () => {
   const [syncModalOpen, setSyncModalOpen] = useState(false);
   const [installPrompt, setInstallPrompt] = useState<BeforeInstallPromptEvent | null>(null);
   const [toast, setToast] = useState<string | null>(null);
+  const [pcDataRevision, setPcDataRevision] = useState(0);
+  const mobileRecordRef = React.useRef<MobileOfflineRecord | null>(null);
+  mobileRecordRef.current = mobileRecord;
 
   const showToast = useCallback((msg: string) => {
     setToast(msg);
@@ -93,16 +103,25 @@ export const App: React.FC = () => {
     async (isSilent = false) => {
       if (!isSilent) setRefreshing(true);
 
-      // Prüfe Hash auf #import=... oder #synced=... (kommt vom PC WLAN-Sync!)
+      // Prüfe Hash auf #import=..., #synced=... oder #fb=... (Firebase Cloud-Sync Kopplung!)
       const rawHash = window.location.hash.replace(/^#/, '');
       const hashParams = new URLSearchParams(rawHash);
       const importEncoded = hashParams.get('import');
       const syncedTs = hashParams.get('synced');
+      const firebaseEncoded = hashParams.get('fb');
 
-      if (IS_PWA_BUILD || importEncoded || syncedTs) {
+      if (IS_PWA_BUILD || importEncoded || syncedTs || firebaseEncoded) {
         try {
           setIsMobileOffline(true);
           let rec = await loadMobileRecord();
+
+          if (firebaseEncoded) {
+            const fbCfg = await decodeSyncPayload<FirebaseSyncConfig>(firebaseEncoded);
+            if (fbCfg && fbCfg.apiKey && fbCfg.projectId) {
+              saveMobileFirebaseConfig({ ...fbCfg, enabled: true });
+              showToast('Firebase Auto-Sync gekoppelt! Lade Inhalte aus der Cloud...');
+            }
+          }
 
           if (syncedTs && rec) {
             rec = {
@@ -130,7 +149,7 @@ export const App: React.FC = () => {
             );
           }
 
-          if (importEncoded || syncedTs) {
+          if (importEncoded || syncedTs || firebaseEncoded) {
             window.history.replaceState(null, '', window.location.pathname + window.location.search);
           }
 
@@ -200,12 +219,83 @@ export const App: React.FC = () => {
     };
   }, [fetchWorkspace, isMobileOffline]);
 
-  const commitMobileRecord = async (next: MobileOfflineRecord) => {
+  const commitMobileRecord = useCallback(async (next: MobileOfflineRecord) => {
+    mobileRecordRef.current = next;
     setMobileRecord(next);
     setInlineAssets(next.assets);
     setState(next.workspace);
     await saveMobileRecord(next);
-  };
+  }, []);
+
+  const handlePcCloudMerged = useCallback(
+    async (summaryText: string) => {
+      await fetchWorkspace(true);
+      showToast(summaryText);
+    },
+    [fetchWorkspace, showToast]
+  );
+
+  const handleMobileApplyCloudBundle = useCallback(
+    async (bundle: MobileSyncBundle, version: string, preserveLocalProgress: boolean) => {
+      const prev = mobileRecordRef.current;
+      let next: MobileOfflineRecord;
+      if (prev && preserveLocalProgress) {
+        next = {
+          ...prev,
+          workspace: {
+            ...prev.workspace,
+            modules: bundle.modules,
+            analysis: bundle.analysis ?? prev.workspace.analysis ?? null,
+          },
+          assets: bundle.assets ?? prev.assets,
+          pcOrigin: bundle.pcOrigin || prev.pcOrigin,
+          lastImportedAt: new Date().toISOString(),
+          cloudBundleVersion: version,
+        };
+      } else {
+        next = {
+          ...createRecordFromBundle(bundle, prev),
+          cloudBundleVersion: version,
+        };
+      }
+      await commitMobileRecord(next);
+      if (!prev) {
+        setActiveTab('dashboard');
+        showToast('Lernpaket automatisch aus der Cloud geladen (jetzt offline bereit)!');
+      }
+    },
+    [commitMobileRecord, showToast]
+  );
+
+  const handleMobileDeltaUploaded = useCallback(
+    async (uploaded: MobileSyncDelta) => {
+      const cur = mobileRecordRef.current;
+      if (!cur) return;
+      const next: MobileOfflineRecord = {
+        ...cur,
+        lastSyncedAt: new Date().toISOString(),
+        pendingDelta: subtractUploadedDelta(cur.pendingDelta, uploaded),
+      };
+      await commitMobileRecord(next);
+    },
+    [commitMobileRecord]
+  );
+
+  const cloudSync = useFirebaseAutoSync({
+    isMobileOffline,
+    pcDataRevision,
+    mobileRecord,
+    onPcMerged: handlePcCloudMerged,
+    onMobileApplyCloudBundle: handleMobileApplyCloudBundle,
+    onMobileDeltaUploaded: handleMobileDeltaUploaded,
+  });
+
+  // Nach #fb= QR-Scan die Firebase-Config sofort in den Hook übernehmen
+  useEffect(() => {
+    if (isMobileOffline) {
+      void cloudSync.reloadConfig();
+    }
+  }, [isMobileOffline, loading]);
 
   const persistProgress = async (nextProgress: ProgressData) => {
     setState((prev) => (prev ? { ...prev, progress: nextProgress } : prev));
@@ -215,6 +305,7 @@ export const App: React.FC = () => {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(nextProgress),
       });
+      setPcDataRevision((n) => n + 1);
     }
   };
 
@@ -452,6 +543,7 @@ export const App: React.FC = () => {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(nextFlags),
       });
+      setPcDataRevision((n) => n + 1);
       showToast('In data/flags.json zur Korrektur markiert.');
     }
   };
@@ -464,6 +556,7 @@ export const App: React.FC = () => {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(next),
       });
+      setPcDataRevision((n) => n + 1);
     }
   };
 
@@ -594,6 +687,7 @@ export const App: React.FC = () => {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(next),
       });
+      setPcDataRevision((n) => n + 1);
     }
   };
 
@@ -710,6 +804,7 @@ export const App: React.FC = () => {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(nextUxNotes),
       });
+      setPcDataRevision((n) => n + 1);
       showToast('UX-Wunsch in data/ux-notes.json gespeichert.');
     }
   };
@@ -733,6 +828,7 @@ export const App: React.FC = () => {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(nextUxNotes),
       });
+      setPcDataRevision((n) => n + 1);
     }
   };
 
@@ -748,6 +844,7 @@ export const App: React.FC = () => {
     if (res.ok) {
       const data = await res.json();
       setState((prev) => (prev ? { ...prev, progress: data.progress } : prev));
+      setPcDataRevision((n) => n + 1);
       showToast('Lernstand wurde zurückgesetzt.');
     }
   };
@@ -794,8 +891,6 @@ export const App: React.FC = () => {
     ? ['dashboard', 'quizzes', 'guides', 'exercises', 'sync']
     : ['dashboard', 'quizzes', 'guides', 'exercises'];
 
-  const currentMeta = navMeta[activeTab];
-
   if (loading) {
     return (
       <div className="flex min-h-screen items-center justify-center bg-slate-950 text-slate-300">
@@ -806,55 +901,11 @@ export const App: React.FC = () => {
 
   return (
     <div className="min-h-screen bg-slate-950 text-slate-100">
-      {/* Top Header */}
-      <header className="sticky top-0 z-30 border-b border-slate-800/80 bg-slate-950/90 backdrop-blur-md">
-        <div className="mx-auto flex max-w-6xl items-center justify-between gap-3 px-2 sm:px-4 py-1.5 md:py-3">
-          {/* Mobile Navigation (konstant oben zentriert, ohne Logo/Name/Offline-Badge) */}
-          <nav
-            className={`mx-auto grid w-full max-w-lg md:hidden ${
-              navTabs.length === 5 ? 'grid-cols-5' : 'grid-cols-4'
-            }`}
-          >
-            {navTabs.map((tab) => {
-              const meta = navMeta[tab];
-              const isActive = activeTab === tab;
-              const isSync = tab === 'sync';
-              return (
-                <button
-                  key={tab}
-                  type="button"
-                  onClick={() => setActiveTab(tab)}
-                  className={`relative flex flex-col items-center justify-center gap-0.5 rounded-lg py-1.5 text-[10px] font-semibold transition ${
-                    isActive
-                      ? isSync
-                        ? 'text-emerald-300'
-                        : 'text-indigo-300'
-                      : 'text-slate-400 active:text-white'
-                  }`}
-                >
-                  {isActive && (
-                    <span
-                      className={`absolute bottom-0 inset-x-3 h-0.5 rounded-full ${
-                        isSync ? 'bg-emerald-400' : 'bg-indigo-400'
-                      }`}
-                    />
-                  )}
-                  <span className="relative">
-                    {meta.icon}
-                    {isSync && pendingSyncCount > 0 && (
-                      <span className="absolute -right-2 -top-1.5 rounded-full bg-amber-400 px-1 text-[9px] font-bold leading-tight text-slate-950">
-                        {pendingSyncCount}
-                      </span>
-                    )}
-                  </span>
-                  <span>{meta.shortLabel}</span>
-                </button>
-              );
-            })}
-          </nav>
-
+      {/* Top Header (Desktop) */}
+      <header className="sticky top-0 z-30 hidden border-b border-slate-800/80 bg-slate-950/90 backdrop-blur-md md:block">
+        <div className="mx-auto flex max-w-6xl items-center justify-between gap-3 px-4 py-3">
           {/* Brand (nur Desktop) */}
-          <div className="hidden min-w-0 items-center gap-2.5 md:flex">
+          <div className="flex min-w-0 items-center gap-2.5">
             <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-indigo-600 text-white shadow-lg shadow-indigo-600/25">
               <GraduationCap className="h-5 w-5" />
             </div>
@@ -901,14 +952,34 @@ export const App: React.FC = () => {
 
           {/* Utility Actions (rechts, nur Desktop) */}
           {!isMobileOffline && (
-            <div className="hidden items-center gap-1.5 sm:gap-2 md:flex">
+            <div className="flex items-center gap-1.5 sm:gap-2">
               <button
                 type="button"
                 onClick={() => setSyncModalOpen(true)}
+                title={cloudSync.status.message || 'Handy- & Cloud-Synchronisation'}
                 className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-500/40 bg-emerald-500/10 px-2.5 sm:px-3 py-1.5 text-xs font-semibold text-emerald-300 hover:bg-emerald-500/20"
               >
-                <Smartphone className="h-3.5 w-3.5" />
-                <span className="hidden sm:inline">Handy-Sync</span>
+                {cloudSync.isEnabled ? (
+                  cloudSync.status.state === 'offline' ? (
+                    <CloudOff className="h-3.5 w-3.5 text-amber-300" />
+                  ) : cloudSync.status.state === 'syncing' ||
+                    cloudSync.status.state === 'connecting' ? (
+                    <RefreshCw className="h-3.5 w-3.5 animate-spin text-indigo-300" />
+                  ) : (
+                    <Cloud className="h-3.5 w-3.5 text-emerald-300" />
+                  )
+                ) : (
+                  <Smartphone className="h-3.5 w-3.5" />
+                )}
+                <span className="hidden sm:inline">
+                  {cloudSync.isEnabled
+                    ? cloudSync.status.state === 'syncing'
+                      ? 'Synct...'
+                      : cloudSync.status.state === 'offline'
+                      ? 'Offline'
+                      : 'Auto-Sync'
+                    : 'Handy-Sync'}
+                </span>
               </button>
               <button
                 type="button"
@@ -932,41 +1003,7 @@ export const App: React.FC = () => {
       </header>
 
       {/* Main Content */}
-      <main className="mx-auto max-w-6xl px-3 sm:px-4 pt-4 sm:pt-6 pb-8">
-        {/* Klarer Seiten-Header ("Wo bin ich gerade?") */}
-        <div className="mb-5 flex flex-wrap items-end justify-between gap-2 border-b border-slate-800/70 pb-3.5">
-          <div className="flex items-center gap-3">
-            <div
-              className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border ${
-                activeTab === 'sync'
-                  ? 'border-emerald-500/30 bg-emerald-500/15 text-emerald-300'
-                  : 'border-indigo-500/30 bg-indigo-500/15 text-indigo-300'
-              }`}
-            >
-              {currentMeta.icon}
-            </div>
-            <div>
-              <h1 className="text-lg sm:text-xl font-bold tracking-tight text-white">
-                {currentMeta.label}
-              </h1>
-              <p className="text-xs text-slate-400">{currentMeta.subtitle}</p>
-            </div>
-          </div>
-          <span
-            className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-medium ${
-              isMobileOffline
-                ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-300'
-                : 'border-slate-700 bg-slate-900 text-slate-300'
-            }`}
-          >
-            <span
-              className={`h-1.5 w-1.5 rounded-full ${
-                isMobileOffline ? 'bg-emerald-400' : 'bg-indigo-400'
-              }`}
-            />
-            {isMobileOffline ? 'Offline-Handy · gleicher Stand' : 'Lokal am PC'}
-          </span>
-        </div>
+      <main className="mx-auto max-w-6xl px-3 sm:px-4 pt-3 sm:pt-5 pb-24 md:pb-8">
 
         {activeTab === 'dashboard' &&
           (state ? (
@@ -1010,6 +1047,10 @@ export const App: React.FC = () => {
               }}
               canInstallPwa={Boolean(installPrompt)}
               onInstallPwa={handleInstallPwa}
+              firebaseConfig={cloudSync.config}
+              cloudStatus={cloudSync.status}
+              onSaveFirebaseConfig={cloudSync.updateMobileConfig}
+              onCloudSyncNow={cloudSync.syncNow}
             />
           ))}
 
@@ -1038,6 +1079,10 @@ export const App: React.FC = () => {
               }}
               canInstallPwa={Boolean(installPrompt)}
               onInstallPwa={handleInstallPwa}
+              firebaseConfig={cloudSync.config}
+              cloudStatus={cloudSync.status}
+              onSaveFirebaseConfig={cloudSync.updateMobileConfig}
+              onCloudSyncNow={cloudSync.syncNow}
             />
           ))}
 
@@ -1067,6 +1112,10 @@ export const App: React.FC = () => {
               }}
               canInstallPwa={Boolean(installPrompt)}
               onInstallPwa={handleInstallPwa}
+              firebaseConfig={cloudSync.config}
+              cloudStatus={cloudSync.status}
+              onSaveFirebaseConfig={cloudSync.updateMobileConfig}
+              onCloudSyncNow={cloudSync.syncNow}
             />
           ))}
 
@@ -1093,6 +1142,10 @@ export const App: React.FC = () => {
               }}
               canInstallPwa={Boolean(installPrompt)}
               onInstallPwa={handleInstallPwa}
+              firebaseConfig={cloudSync.config}
+              cloudStatus={cloudSync.status}
+              onSaveFirebaseConfig={cloudSync.updateMobileConfig}
+              onCloudSyncNow={cloudSync.syncNow}
             />
           ))}
 
@@ -1112,6 +1165,10 @@ export const App: React.FC = () => {
             }}
             canInstallPwa={Boolean(installPrompt)}
             onInstallPwa={handleInstallPwa}
+            firebaseConfig={cloudSync.config}
+            cloudStatus={cloudSync.status}
+            onSaveFirebaseConfig={cloudSync.updateMobileConfig}
+            onCloudSyncNow={cloudSync.syncNow}
           />
         )}
       </main>
@@ -1150,6 +1207,11 @@ export const App: React.FC = () => {
               await fetchWorkspace(false);
               showToast(msg);
             }}
+            cloudStatus={cloudSync.status}
+            onFirebaseConfigSaved={async () => {
+              await cloudSync.reloadConfig();
+            }}
+            onCloudSyncNow={cloudSync.syncNow}
           />
 
           <ChatShortcutsModal
@@ -1160,8 +1222,68 @@ export const App: React.FC = () => {
         </>
       )}
 
+      {/* Mobile Bottom Navigation (immer unten zentriert & sichtbar) */}
+      <nav
+        aria-label="Mobile Navigation"
+        className="fixed bottom-0 inset-x-0 z-40 border-t border-slate-800/90 bg-slate-950/95 backdrop-blur-md pb-[env(safe-area-inset-bottom)] md:hidden"
+      >
+        <div
+          className={`mx-auto grid w-full max-w-lg px-2 py-1.5 ${
+            navTabs.length === 5 ? 'grid-cols-5' : 'grid-cols-4'
+          }`}
+        >
+          {navTabs.map((tab) => {
+            const meta = navMeta[tab];
+            const isActive = activeTab === tab;
+            const isSync = tab === 'sync';
+            return (
+              <button
+                key={tab}
+                type="button"
+                onClick={() => setActiveTab(tab)}
+                className={`relative flex flex-col items-center justify-center gap-0.5 rounded-lg py-1.5 text-[10px] font-semibold transition ${
+                  isActive
+                    ? isSync
+                      ? 'text-emerald-300'
+                      : 'text-indigo-300'
+                    : 'text-slate-400 active:text-white'
+                }`}
+              >
+                {isActive && (
+                  <span
+                    className={`absolute top-0 inset-x-3 h-0.5 rounded-full ${
+                      isSync ? 'bg-emerald-400' : 'bg-indigo-400'
+                    }`}
+                  />
+                )}
+                <span className="relative">
+                  {isSync && cloudSync.isEnabled ? (
+                    cloudSync.status.state === 'offline' ? (
+                      <CloudOff className="h-4 w-4 text-amber-300" />
+                    ) : cloudSync.status.state === 'syncing' ||
+                      cloudSync.status.state === 'connecting' ? (
+                      <RefreshCw className="h-4 w-4 animate-spin text-indigo-300" />
+                    ) : (
+                      <Cloud className="h-4 w-4 text-emerald-400" />
+                    )
+                  ) : (
+                    meta.icon
+                  )}
+                  {isSync && pendingSyncCount > 0 && (
+                    <span className="absolute -right-2 -top-1.5 rounded-full bg-amber-400 px-1 text-[9px] font-bold leading-tight text-slate-950">
+                      {pendingSyncCount}
+                    </span>
+                  )}
+                </span>
+                <span>{meta.shortLabel}</span>
+              </button>
+            );
+          })}
+        </div>
+      </nav>
+
       {toast && (
-        <div className="fixed bottom-5 right-4 z-50 rounded-xl border border-indigo-500/40 bg-slate-900 px-4 py-2.5 text-xs font-medium text-white shadow-xl md:right-5">
+        <div className="fixed bottom-20 right-4 z-50 rounded-xl border border-indigo-500/40 bg-slate-900 px-4 py-2.5 text-xs font-medium text-white shadow-xl md:bottom-5 md:right-5">
           {toast}
         </div>
       )}
