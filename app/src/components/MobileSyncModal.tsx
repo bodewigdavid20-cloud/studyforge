@@ -451,7 +451,7 @@ export const MobileSyncModal: React.FC<{
             onClick={() => setSyncTab('wlan')}
             className={`flex items-center justify-center gap-2 rounded-lg px-3 py-2 text-xs font-semibold transition ${
               syncTab === 'wlan'
-                ? 'bg-indigo-600 text-white shadow'
+                ? 'bg-indigo-500 text-slate-950 shadow'
                 : 'text-slate-400 hover:text-white'
             }`}
           >
@@ -921,7 +921,7 @@ export const MobileSyncModal: React.FC<{
                   type="button"
                   disabled={preparing}
                   onClick={handlePrepare}
-                  className="inline-flex items-center gap-2 rounded-xl bg-indigo-600 px-5 py-2.5 text-sm font-semibold text-white shadow-lg shadow-indigo-600/20 hover:bg-indigo-500 disabled:opacity-50"
+                  className="inline-flex items-center gap-2 rounded-xl bg-indigo-500 px-5 py-2.5 text-sm font-semibold text-slate-950 shadow-lg shadow-indigo-600/20 hover:bg-indigo-500 disabled:opacity-50"
                 >
                   {preparing ? (
                     <RefreshCw className="h-4 w-4 animate-spin" />

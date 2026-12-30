@@ -336,7 +336,7 @@ export const QuestionDetailModal: React.FC<{
                     onClose();
                     onOpenGuides(target.moduleId, target.topicId);
                   }}
-                  className="inline-flex items-center gap-2 rounded-xl bg-indigo-600 px-4 py-2 text-sm font-semibold text-white hover:bg-indigo-500"
+                  className="inline-flex items-center gap-2 rounded-xl bg-indigo-500 px-4 py-2 text-sm font-semibold text-slate-950 hover:bg-indigo-500"
                 >
                   <BookOpen className="h-4 w-4" />
                   Erklärseite öffnen →

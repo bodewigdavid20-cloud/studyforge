@@ -828,7 +828,7 @@ export const QuizRunner: React.FC<{
                     entries: wrongEntries,
                   })
                 }
-                className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-5 py-2.5 text-sm font-semibold text-white hover:bg-indigo-500"
+                className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-500 px-5 py-2.5 text-sm font-semibold text-slate-950 hover:bg-indigo-500"
               >
                 <RotateCcw className="h-4 w-4" />
                 Falsche Fragen wiederholen ({wrongEntries.length})
@@ -1074,7 +1074,7 @@ export const QuizRunner: React.FC<{
                   let style =
                     'border-slate-800 bg-slate-950/70 hover:border-slate-600 text-slate-200';
                   if (!currentAns.submitted && isSelected) {
-                    style = 'border-indigo-500 bg-indigo-500/15 text-white';
+                    style = 'border-indigo-500 bg-indigo-500/15 text-slate-950';
                   } else if (currentAns.submitted) {
                     if (isRightOption) {
                       style = 'border-emerald-500/70 bg-emerald-500/15 text-emerald-100';
@@ -1116,7 +1116,7 @@ export const QuizRunner: React.FC<{
                   let style =
                     'border-slate-800 bg-slate-950/70 hover:border-slate-600 text-slate-200';
                   if (!currentAns.submitted && isSelected) {
-                    style = 'border-indigo-500 bg-indigo-500/15 text-white';
+                    style = 'border-indigo-500 bg-indigo-500/15 text-slate-950';
                   } else if (currentAns.submitted) {
                     if (isRight) style = 'border-emerald-500/70 bg-emerald-500/15 text-emerald-100';
                     else if (isSelected) style = 'border-rose-500/70 bg-rose-500/15 text-rose-100';
@@ -1334,7 +1334,7 @@ export const QuizRunner: React.FC<{
                     (q.type === 'tf' && currentAns.selectedTf === null) ||
                     (q.type === 'numeric' && !currentAns.numericInput.trim())
                   }
-                  className="rounded-xl bg-indigo-600 px-6 py-3 text-sm font-semibold text-white shadow-lg shadow-indigo-600/20 transition hover:bg-indigo-500 disabled:opacity-40"
+                  className="rounded-xl bg-indigo-500 px-6 py-3 text-sm font-semibold text-slate-950 shadow-lg shadow-indigo-600/20 transition hover:bg-indigo-500 disabled:opacity-40"
                 >
                   Antwort prüfen
                 </button>
@@ -1342,7 +1342,7 @@ export const QuizRunner: React.FC<{
                 <button
                   type="button"
                   onClick={handleNext}
-                  className="inline-flex items-center gap-2 rounded-xl bg-indigo-600 px-6 py-3 text-sm font-semibold text-white shadow-lg shadow-indigo-600/20 transition hover:bg-indigo-500"
+                  className="inline-flex items-center gap-2 rounded-xl bg-indigo-500 px-6 py-3 text-sm font-semibold text-slate-950 shadow-lg shadow-indigo-600/20 transition hover:bg-indigo-500"
                 >
                   {qIdx + 1 >= session.entries.length ? 'Auswertung anzeigen' : 'Nächste Frage'}
                   <ArrowRight className="h-4 w-4" />
@@ -1381,7 +1381,7 @@ export const QuizRunner: React.FC<{
             onClick={() => setSelectedModule('all')}
             className={`rounded-xl px-3 py-1.5 text-xs font-semibold transition ${
               selectedModule === 'all'
-                ? 'bg-indigo-600 text-white shadow shadow-indigo-600/25'
+                ? 'bg-indigo-500 text-slate-950 '
                 : 'border border-slate-800 bg-slate-900/80 text-slate-300 hover:border-slate-700 hover:text-white'
             }`}
           >
@@ -1394,7 +1394,7 @@ export const QuizRunner: React.FC<{
               onClick={() => setSelectedModule(m.id)}
               className={`rounded-xl px-3 py-1.5 text-xs font-semibold transition ${
                 selectedModule === m.id
-                  ? 'bg-indigo-600 text-white shadow shadow-indigo-600/25'
+                  ? 'bg-indigo-500 text-slate-950 '
                   : 'border border-slate-800 bg-slate-900/80 text-slate-300 hover:border-slate-700 hover:text-white'
               }`}
             >
@@ -1558,7 +1558,7 @@ export const QuizRunner: React.FC<{
                             className={`inline-flex items-center gap-1 rounded-lg px-3 py-1.5 text-xs font-semibold text-white transition ${
                               savedDraft
                                 ? 'bg-emerald-600 hover:bg-emerald-500'
-                                : 'bg-indigo-600 hover:bg-indigo-500'
+                                : 'bg-indigo-500 hover:bg-indigo-500'
                             }`}
                           >
                             <Play className="h-3 w-3 fill-current" />

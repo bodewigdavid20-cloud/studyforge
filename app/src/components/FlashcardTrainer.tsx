@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   Layers,
-  Sparkles,
+  Activity,
   RotateCcw,
   Lightbulb,
   Flag,
@@ -164,7 +164,7 @@ export const FlashcardTrainer: React.FC<{
               setMode('cram');
               setSessionQueue(null);
             }}
-            className="rounded-xl bg-indigo-600 px-5 py-2.5 text-sm font-medium text-white hover:bg-indigo-500"
+            className="rounded-xl bg-indigo-500 px-5 py-2.5 text-sm font-medium text-slate-950 hover:bg-indigo-500"
           >
             Freies Pauken öffnen
           </button>
@@ -294,7 +294,7 @@ export const FlashcardTrainer: React.FC<{
               <button
                 type="button"
                 onClick={() => setRevealed(true)}
-                className="w-full rounded-xl bg-indigo-600 py-3.5 text-sm font-semibold text-white shadow-lg shadow-indigo-600/20 transition hover:bg-indigo-500"
+                className="w-full rounded-xl bg-indigo-500 py-3.5 text-sm font-semibold text-slate-950 shadow-lg shadow-indigo-600/20 transition hover:bg-indigo-500"
               >
                 Antwort aufdecken (Leertaste)
               </button>
@@ -364,11 +364,11 @@ export const FlashcardTrainer: React.FC<{
               onClick={() => setMode('due')}
               className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-medium transition ${
                 mode === 'due'
-                  ? 'bg-indigo-600 text-white shadow'
+                  ? 'bg-indigo-500 text-slate-950 shadow'
                   : 'text-slate-400 hover:text-white'
               }`}
             >
-              <Sparkles className="h-3.5 w-3.5" />
+              <Activity className="h-3.5 w-3.5" />
               Fällige Karten (Spaced Repetition)
             </button>
             <button
@@ -376,7 +376,7 @@ export const FlashcardTrainer: React.FC<{
               onClick={() => setMode('cram')}
               className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-medium transition ${
                 mode === 'cram'
-                  ? 'bg-indigo-600 text-white shadow'
+                  ? 'bg-indigo-500 text-slate-950 shadow'
                   : 'text-slate-400 hover:text-white'
               }`}
             >
@@ -462,7 +462,7 @@ export const FlashcardTrainer: React.FC<{
                 <button
                   type="button"
                   onClick={() => startSession(false)}
-                  className="rounded-xl bg-indigo-600 px-5 py-2.5 text-sm font-semibold text-white shadow-lg shadow-indigo-600/20 hover:bg-indigo-500"
+                  className="rounded-xl bg-indigo-500 px-5 py-2.5 text-sm font-semibold text-slate-950 shadow-lg shadow-indigo-600/20 hover:bg-indigo-500"
                 >
                   Jetzt starten
                 </button>

@@ -3,7 +3,7 @@ import { SourceLink } from './SourceLink';
 import {
   BookOpen,
   Clock,
-  Sparkles,
+  Sliders,
   Bookmark,
   RotateCcw,
   Flag,
@@ -181,7 +181,7 @@ export const GuideView: React.FC<{
         </div>
 
         {/* Titel-Header */}
-        <div className="rounded-2xl border border-slate-800 bg-gradient-to-br from-slate-900 via-slate-900 to-indigo-950/30 p-6 sm:p-7 shadow-xl">
+        <div className="rounded-lg border border-slate-800 bg-slate-900 p-6 sm:p-7">
           <div className="flex flex-wrap items-center gap-2 text-[11px] text-slate-400">
             <span className="rounded-md bg-indigo-500/15 px-2 py-0.5 font-semibold text-indigo-300">
               {mod?.shortTitle || moduleId}
@@ -297,7 +297,7 @@ export const GuideView: React.FC<{
                 window.scrollTo({ top: 0, behavior: 'smooth' });
               }
             }}
-            className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-4 py-2.5 text-xs font-semibold text-white hover:bg-indigo-500 disabled:opacity-35"
+            className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-500 px-4 py-2.5 text-xs font-semibold text-slate-950 hover:bg-indigo-500 disabled:opacity-35"
           >
             {nextItem ? nextItem.guide.title : 'Letzte Erklärseite'}
             <ArrowRight className="h-4 w-4" />
@@ -333,7 +333,7 @@ export const GuideView: React.FC<{
             onClick={() => setSelectedModule('all')}
             className={`rounded-xl px-3 py-1.5 text-xs font-semibold transition ${
               selectedModule === 'all'
-                ? 'bg-indigo-600 text-white shadow shadow-indigo-600/25'
+                ? 'bg-indigo-500 text-slate-950 '
                 : 'border border-slate-800 bg-slate-900/80 text-slate-300 hover:border-slate-700 hover:text-white'
             }`}
           >
@@ -346,7 +346,7 @@ export const GuideView: React.FC<{
               onClick={() => setSelectedModule(m.id)}
               className={`rounded-xl px-3 py-1.5 text-xs font-semibold transition ${
                 selectedModule === m.id
-                  ? 'bg-indigo-600 text-white shadow shadow-indigo-600/25'
+                  ? 'bg-indigo-500 text-slate-950 '
                   : 'border border-slate-800 bg-slate-900/80 text-slate-300 hover:border-slate-700 hover:text-white'
               }`}
             >
@@ -402,7 +402,7 @@ export const GuideView: React.FC<{
                               </span>
                               {interactiveCount > 0 && (
                                 <span className="inline-flex items-center gap-1 rounded-md bg-cyan-500/15 px-2 py-0.5 font-medium text-cyan-300">
-                                  <Sparkles className="h-3 w-3" />
+                                  <Sliders className="h-3 w-3" />
                                   {interactiveCount}× Interaktiv
                                 </span>
                               )}
@@ -434,7 +434,7 @@ export const GuideView: React.FC<{
                               setActiveGuide({ moduleId: mod.id, guide: g });
                               window.scrollTo({ top: 0 });
                             }}
-                            className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-4 py-2 text-xs font-semibold text-white hover:bg-indigo-500"
+                            className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-500 px-4 py-2 text-xs font-semibold text-slate-950 hover:bg-indigo-500"
                           >
                             <BookOpen className="h-3.5 w-3.5" />
                             Öffnen

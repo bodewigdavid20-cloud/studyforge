@@ -6,7 +6,6 @@ import {
   PenLine,
   RefreshCw,
   Terminal,
-  GraduationCap,
   Smartphone,
   Wifi,
   Cloud,
@@ -901,25 +900,27 @@ export const App: React.FC = () => {
   return (
     <div className="min-h-screen bg-slate-950 text-slate-100">
       {/* Top Header (Desktop) */}
-      <header className="sticky top-0 z-30 hidden border-b border-slate-800/80 bg-slate-950/90 backdrop-blur-md md:block">
-        <div className="mx-auto flex max-w-6xl items-center justify-between gap-3 px-4 py-3">
+      <header className="sticky top-0 z-30 hidden border-b border-slate-800 bg-slate-900 md:block">
+        <div className="mx-auto flex max-w-6xl items-center justify-between gap-3 px-4 py-2.5">
           {/* Brand (nur Desktop) */}
           <div className="flex min-w-0 items-center gap-2.5">
-            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-indigo-600 text-white shadow-lg shadow-indigo-600/25">
-              <GraduationCap className="h-5 w-5" />
+            <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded border border-slate-700 bg-slate-950 font-mono text-base font-bold text-indigo-500">
+              Ω
             </div>
             <div className="min-w-0">
               <div className="flex items-center gap-2">
-                <span className="text-base font-bold tracking-tight text-white">StudyForge</span>
+                <span className="font-mono text-sm font-semibold tracking-tight text-slate-100">
+                  ET·M·I Labor
+                </span>
               </div>
-              <div className="text-[11px] text-slate-400">
-                {isMobileOffline ? 'Offline-App · voller Umfang' : 'Mathe · E-Technik · Informatik'}
+              <div className="font-mono text-[11px] text-slate-500">
+                {isMobileOffline ? 'offline · lokal gespeichert' : 'mathe · e-technik · info'}
               </div>
             </div>
           </div>
 
           {/* Desktop Navigation (einzeilig, klar hervorgehoben) */}
-          <nav className="hidden items-center gap-1 rounded-xl border border-slate-800 bg-slate-900/90 p-1 md:flex">
+          <nav className="hidden items-center gap-1 md:flex">
             {navTabs.map((tab) => {
               const meta = navMeta[tab];
               const isActive = activeTab === tab;
@@ -929,18 +930,18 @@ export const App: React.FC = () => {
                   key={tab}
                   type="button"
                   onClick={() => setActiveTab(tab)}
-                  className={`relative inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
+                  className={`relative inline-flex items-center gap-1.5 rounded border px-3 py-1.5 text-xs font-medium transition ${
                     isActive
                       ? isSync
-                        ? 'bg-emerald-600 text-white shadow shadow-emerald-600/30'
-                        : 'bg-indigo-600 text-white shadow shadow-indigo-600/30'
-                      : 'text-slate-400 hover:bg-slate-800/70 hover:text-white'
+                        ? 'border-emerald-500/60 bg-emerald-500/15 text-emerald-300'
+                        : 'border-slate-600 bg-slate-800 text-slate-100'
+                      : 'border-transparent text-slate-400 hover:border-slate-800 hover:bg-slate-950 hover:text-slate-100'
                   }`}
                 >
-                  {meta.icon}
+                  <span className={isActive && !isSync ? 'text-indigo-500' : ''}>{meta.icon}</span>
                   {meta.label}
                   {isSync && pendingSyncCount > 0 && (
-                    <span className="ml-0.5 rounded-full bg-amber-400 px-1.5 text-[10px] font-bold text-slate-950">
+                    <span className="ml-0.5 rounded bg-amber-400 px-1.5 font-mono text-[10px] font-bold text-slate-950">
                       {pendingSyncCount}
                     </span>
                   )}
@@ -1213,7 +1214,7 @@ export const App: React.FC = () => {
       {/* Mobile Bottom Navigation (immer unten zentriert & sichtbar) */}
       <nav
         aria-label="Mobile Navigation"
-        className="fixed bottom-0 inset-x-0 z-40 border-t border-slate-800/90 bg-slate-950/95 backdrop-blur-md pb-[env(safe-area-inset-bottom)] md:hidden"
+        className="fixed bottom-0 inset-x-0 z-40 border-t border-slate-800 bg-slate-900 pb-[env(safe-area-inset-bottom)] md:hidden"
       >
         <div
           className={`mx-auto grid w-full max-w-lg px-2 py-1.5 ${

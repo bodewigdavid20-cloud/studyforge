@@ -3,14 +3,14 @@ import { SourceLink } from './SourceLink';
 import {
   Flame,
   AlertTriangle,
-  Sparkles,
+  Activity,
   BookOpen,
   Play,
   Copy,
   Check,
   Flag,
   TrendingUp,
-  Brain,
+  Target,
   ChevronDown,
   ChevronUp,
   Bookmark,
@@ -488,10 +488,10 @@ export const DashboardView: React.FC<{
           <button
             type="button"
             onClick={() => setModuleFilter('all')}
-            className={`rounded-xl px-3 py-1.5 text-xs font-semibold transition ${
+            className={`rounded-md px-3 py-1.5 text-xs font-semibold transition ${
               moduleFilter === 'all'
-                ? 'bg-indigo-600 text-white shadow shadow-indigo-600/25 ring-1 ring-indigo-400/50'
-                : 'border border-slate-800 bg-slate-900 text-slate-300 hover:bg-slate-800'
+                ? 'bg-indigo-500 text-slate-950'
+                : 'border border-slate-800 bg-slate-900 text-slate-300 hover:border-slate-700 hover:bg-slate-800'
             }`}
           >
             Alle Fächer
@@ -501,10 +501,10 @@ export const DashboardView: React.FC<{
               key={m.id}
               type="button"
               onClick={() => setModuleFilter(m.id)}
-              className={`rounded-xl px-3 py-1.5 text-xs font-semibold transition ${
+              className={`rounded-md px-3 py-1.5 text-xs font-semibold transition ${
                 moduleFilter === m.id
-                  ? 'bg-indigo-600 text-white shadow shadow-indigo-600/25 ring-1 ring-indigo-400/50'
-                  : 'border border-slate-800 bg-slate-900 text-slate-300 hover:bg-slate-800'
+                  ? 'bg-indigo-500 text-slate-950'
+                  : 'border border-slate-800 bg-slate-900 text-slate-300 hover:border-slate-700 hover:bg-slate-800'
               }`}
             >
               {m.shortTitle || m.title}
@@ -536,7 +536,7 @@ export const DashboardView: React.FC<{
       </div>
 
       {/* 2. Grafische Standort-Box ("Wo stehe ich gerade?") */}
-      <div className="rounded-2xl border border-indigo-500/30 bg-gradient-to-br from-slate-900 via-slate-900 to-indigo-950/35 p-4 shadow-sm sm:p-5">
+      <div className="rounded-lg border border-slate-800 bg-slate-900 p-4 sm:p-5">
         <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:gap-6">
           {/* Links: Fortschritts-Ring */}
           <div className="flex items-center gap-4 sm:shrink-0">
@@ -791,7 +791,7 @@ export const DashboardView: React.FC<{
               <button
                 type="button"
                 onClick={() => openTopicsWithFilter('all')}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-indigo-500"
+                className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-500 px-3 py-1.5 text-xs font-semibold text-slate-950 transition hover:bg-indigo-500"
               >
                 <Layers className="h-3.5 w-3.5" />
                 Themen-Ampel öffnen
@@ -852,7 +852,7 @@ export const DashboardView: React.FC<{
                 onClick={() => setTopicStatusFilter(f.id)}
                 className={`rounded-lg px-2.5 py-1 text-xs font-medium transition ${
                   topicStatusFilter === f.id
-                    ? 'bg-indigo-600 text-white'
+                    ? 'bg-indigo-500 text-slate-950'
                     : 'border border-slate-800 bg-slate-950/70 text-slate-300 hover:bg-slate-800'
                 }`}
               >
@@ -1068,14 +1068,14 @@ export const DashboardView: React.FC<{
           )}
         </AccordionSection>
 
-        {/* AKKORDEON 2: KI-Lernstand-Analyse */}
+        {/* AKKORDEON 2: Lernstand-Analyse */}
         <AccordionSection
           id="analysis"
-          title="KI-Lernstand-Analyse & nächste Schritte"
-          icon={<Brain className="h-4 w-4 text-indigo-400" />}
+          title="Lernstand-Analyse & nächste Schritte"
+          icon={<Target className="h-4 w-4 text-indigo-400" />}
           isOpen={openSections.analysis}
           onToggle={toggleSection}
-          accentClass="border-indigo-500/25"
+          accentClass="border-slate-800"
           badges={
             analysis ? (
               <span className="rounded-full bg-indigo-500/15 px-2 py-0.5 text-[11px] font-medium text-indigo-300">
@@ -1111,7 +1111,7 @@ export const DashboardView: React.FC<{
                 {copiedKey === 'refresh-analysis' ? (
                   <Check className="h-3.5 w-3.5" />
                 ) : (
-                  <Sparkles className="h-3.5 w-3.5" />
+                  <Activity className="h-3.5 w-3.5" />
                 )}
                 {copiedKey === 'refresh-analysis'
                   ? 'Chat-Befehl kopiert!'
@@ -1605,7 +1605,7 @@ export const DashboardView: React.FC<{
               <button
                 type="submit"
                 disabled={savingUx || !uxDraft.trim()}
-                className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-xl bg-indigo-600 px-4 py-2 text-xs font-semibold text-white hover:bg-indigo-500 disabled:opacity-40 sm:self-end"
+                className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-xl bg-indigo-500 px-4 py-2 text-xs font-semibold text-slate-950 hover:bg-indigo-500 disabled:opacity-40 sm:self-end"
               >
                 <Send className="h-3.5 w-3.5" />
                 {savingUx ? 'Speichere...' : 'Speichern'}

@@ -287,7 +287,7 @@ export const ExerciseView: React.FC<{
                     {!s.checked && (
                       <button
                         type="submit"
-                        className="rounded-xl bg-indigo-600 px-4 py-2 text-xs font-semibold text-white hover:bg-indigo-500"
+                        className="rounded-xl bg-indigo-500 px-4 py-2 text-xs font-semibold text-slate-950 hover:bg-indigo-500"
                       >
                         Prüfen
                       </button>
@@ -400,7 +400,7 @@ export const ExerciseView: React.FC<{
             onClick={() => setSelectedModule('all')}
             className={`rounded-xl px-3 py-1.5 text-xs font-semibold transition ${
               selectedModule === 'all'
-                ? 'bg-indigo-600 text-white shadow shadow-indigo-600/25'
+                ? 'bg-indigo-500 text-slate-950 '
                 : 'border border-slate-800 bg-slate-900/80 text-slate-300 hover:border-slate-700 hover:text-white'
             }`}
           >
@@ -413,7 +413,7 @@ export const ExerciseView: React.FC<{
               onClick={() => setSelectedModule(m.id)}
               className={`rounded-xl px-3 py-1.5 text-xs font-semibold transition ${
                 selectedModule === m.id
-                  ? 'bg-indigo-600 text-white shadow shadow-indigo-600/25'
+                  ? 'bg-indigo-500 text-slate-950 '
                   : 'border border-slate-800 bg-slate-900/80 text-slate-300 hover:border-slate-700 hover:text-white'
               }`}
             >

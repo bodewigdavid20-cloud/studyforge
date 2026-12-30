@@ -144,7 +144,7 @@ export const MobileSyncPanel: React.FC<{
           <button
             type="button"
             onClick={onInstallPwa}
-            className="rounded-xl bg-indigo-600 px-4 py-2 text-xs font-semibold text-white hover:bg-indigo-500"
+            className="rounded-xl bg-indigo-500 px-4 py-2 text-xs font-semibold text-slate-950 hover:bg-indigo-500"
           >
             Installieren
           </button>

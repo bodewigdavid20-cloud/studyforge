@@ -658,7 +658,7 @@ const CapacitorDielectricWidget: React.FC = () => {
             type="button"
             onClick={() => setConnected(false)}
             className={`rounded-lg px-3 py-1 font-semibold transition ${
-              !connected ? 'bg-indigo-600 text-white' : 'text-slate-400 hover:text-white'
+              !connected ? 'bg-indigo-500 text-slate-950' : 'text-slate-400 hover:text-white'
             }`}
           >
             Quelle getrennt (Q = konst.)

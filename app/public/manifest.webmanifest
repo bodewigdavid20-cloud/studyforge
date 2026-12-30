@@ -1,13 +1,13 @@
 {
-  "name": "StudyForge – Lernplattform",
-  "short_name": "StudyForge",
-  "description": "Persönliche Offline-Lernplattform für Bahn-Quizze und interaktive Erklärseiten (ET 1, Mathe 1, Informatik 1).",
+  "name": "ET·M·I Labor — Semester 1",
+  "short_name": "ET·M·I",
+  "description": "Offline-Lernwerkzeug für Mathe 1, Informatik 1 und Elektrotechnik 1.",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
   "orientation": "portrait-primary",
-  "background_color": "#020617",
-  "theme_color": "#4f46e5",
+  "background_color": "#0f1011",
+  "theme_color": "#0f1011",
   "lang": "de",
   "icons": [
     {
