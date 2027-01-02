@@ -88,6 +88,9 @@ function evalMathExpr(expr: string, vars: Record<string, number>): number {
           case 'sin': return Math.sin(arg);
           case 'cos': return Math.cos(arg);
           case 'tan': return Math.tan(arg);
+          case 'asin': return Math.asin(arg);
+          case 'acos': return Math.acos(arg);
+          case 'atan': return Math.atan(arg);
           case 'exp': return Math.exp(arg);
           case 'ln': return Math.log(arg);
           case 'log10': return Math.log10(arg);
@@ -1274,6 +1277,659 @@ const FormulaExplorerWidget: React.FC<{ config: InteractiveWidgetConfig }> = ({ 
 };
 
 /* ============================================================================
+ * 7) GRENZFLÄCHE ZWEIER MEDIEN (JSON-konfigurierbar: κ/J/E, εᵣ/D/E, μᵣ/B/H)
+ * ========================================================================== */
+const CurrentBoundaryWidget: React.FC<{ config?: InteractiveWidgetConfig }> = ({ config }) => {
+  const bc = config?.boundaryConfig;
+  const title = bc?.title || config?.title || 'Interaktiv: Grenzfläche zweier Leiter (κ₁ ≠ κ₂)';
+  const matSym = bc?.materialSymbol ?? 'κ';
+  const matUnit = bc?.materialUnit ?? 'S/m';
+  const matUnitStr = matUnit ? ` ${matUnit}` : '';
+  const matMin = bc?.materialMin ?? 1;
+  const matMax = bc?.materialMax ?? 50;
+  const matStep = bc?.materialStep ?? 1;
+  const defM1 = bc?.defaultM1 ?? 5;
+  const defM2 = bc?.defaultM2 ?? 20;
+  const defA1 = bc?.defaultAlpha1 ?? 30;
+  const fluxSym = bc?.fluxSymbol ?? 'J';
+  const fluxLabel = bc?.fluxLabel ?? 'Stromdichte';
+  const fluxUnit = bc?.fluxUnit ?? 'A/m²';
+  const fieldSym = bc?.fieldSymbol ?? 'E';
+  const fieldLabel = bc?.fieldLabel ?? 'Feldstärke';
+  const fieldUnit = bc?.fieldUnit ?? 'V/m';
+  const betterLabel = bc?.betterLabel ?? 'besserer Leiter';
+  const worseLabel = bc?.worseLabel ?? 'schlechterer Leiter';
+  const presets = bc?.presets ?? [
+    { label: `Schlecht → Gut (${matSym}₂ > ${matSym}₁)`, m1: 5, m2: 20, alpha1: 30 },
+    { label: `Gut → Schlecht (${matSym}₂ < ${matSym}₁)`, m1: 20, m2: 5, alpha1: 55 },
+    { label: 'Senkrecht (α₁ = 0°)', m1: 5, m2: 25, alpha1: 0 },
+    { label: `Gleich (${matSym}₁ = ${matSym}₂)`, m1: 15, m2: 15, alpha1: 35 },
+  ];
+
+  const [kappa1, setKappa1] = useState(defM1);
+  const [kappa2, setKappa2] = useState(defM2);
+  const [alpha1Deg, setAlpha1Deg] = useState(defA1); // Grad zum Lot
+  const [mode, setMode] = useState<'J' | 'E'>('J');
+  const [showComponents, setShowComponents] = useState(true);
+  const [showFieldLines, setShowFieldLines] = useState(true);
+
+  // Normierte einfallende Flussdichte |J1| = 10
+  const J1Mag = 10;
+  const a1 = (alpha1Deg * Math.PI) / 180;
+
+  // Medium 1 Komponenten
+  const J1n = J1Mag * Math.cos(a1);
+  const J1t = J1Mag * Math.sin(a1);
+  const E1n = J1n / kappa1;
+  const E1t = J1t / kappa1;
+  const E1Mag = J1Mag / kappa1;
+
+  // Stetigkeitsbedingungen an der Grenzfläche: J2n = J1n und E2t = E1t
+  const J2n = J1n;
+  const E2t = E1t;
+  const J2t = kappa2 * E2t;
+  const E2n = J2n / kappa2;
+  const J2Mag = Math.hypot(J2n, J2t);
+  const E2Mag = Math.hypot(E2n, E2t);
+
+  // Brechungswinkel alpha2 zum Lot: tan(a2) = (m2 / m1) * tan(a1)
+  const a2 = alpha1Deg === 0 ? 0 : Math.atan((kappa2 / kappa1) * Math.tan(a1));
+  const alpha2Deg = (a2 * 180) / Math.PI;
+  const ratioK21 = kappa2 / kappa1;
+
+  // SVG-Geometrie
+  const W = 580;
+  const H = 310;
+  const cx = 290;
+  const cy = 165;
+  const boxX = 16;
+  const boxY = 16;
+  const boxW = W - 32;
+  const boxH = H - 32;
+
+  // Gemeinsame Skalierung für Medium 1 & 2, damit die stetige Komponente pixelgenau gleich lang ist!
+  const v1n = mode === 'J' ? J1n : E1n;
+  const v1t = mode === 'J' ? J1t : E1t;
+  const v2n = mode === 'J' ? J2n : E2n;
+  const v2t = mode === 'J' ? J2t : E2t;
+
+  const maxN = Math.max(v1n, v2n, 1e-6);
+  const maxT = Math.max(v1t, v2t, 1e-6);
+  const maxHalfX = 210;
+  const maxHalfY = 112;
+  const scale = Math.min(maxHalfX / maxN, maxHalfY / maxT);
+
+  const dx1 = v1n * scale;
+  const dy1 = v1t * scale;
+  const dx2 = v2n * scale;
+  const dy2 = v2t * scale;
+
+  // Startpunkt Medium 1 (einfallend nach (cx, cy)) & Endpunkt Medium 2 (ausfallend ab (cx, cy))
+  const p1x = cx - dx1;
+  const p1y = cy + dy1;
+  const p2x = cx + dx2;
+  const p2y = cy - dy2;
+
+  // Helper für scharfe Pfeilspitzen
+  const arrowPoints = (x1: number, y1: number, x2: number, y2: number, size = 10) => {
+    const len = Math.hypot(x2 - x1, y2 - y1);
+    if (len < 1) return '';
+    const ux = (x2 - x1) / len;
+    const uy = (y2 - y1) / len;
+    const px = -uy;
+    const py = ux;
+    const bx = x2 - ux * size;
+    const by = y2 - uy * size;
+    const halfW = size * 0.42;
+    return `${x2.toFixed(1)},${y2.toFixed(1)} ${(bx + px * halfW).toFixed(1)},${(by + py * halfW).toFixed(1)} ${(bx - px * halfW).toFixed(1)},${(by - py * halfW).toFixed(1)}`;
+  };
+
+  // Winkelbögen (Radius adaptiv, damit sie nicht über den Vektor hinausragen)
+  const len1 = Math.hypot(dx1, dy1);
+  const len2 = Math.hypot(dx2, dy2);
+  const arcR1 = Math.min(46, Math.max(22, len1 * 0.55));
+  const arcR2 = Math.min(46, Math.max(22, len2 * 0.55));
+
+  // Parallele Hintergrund-Feldlinien
+  const fieldLineOffsets = [-82, -41, 41, 82];
+  const rayLen = 360;
+
+  // Hintergrund-Intensität passend zum Materialwert
+  const op1 = 0.06 + ((kappa1 - matMin) / Math.max(matMax - matMin, 1)) * 0.16;
+  const op2 = 0.06 + ((kappa2 - matMin) / Math.max(matMax - matMin, 1)) * 0.16;
+
+  // Dynamische Erklärung
+  const statusText =
+    alpha1Deg === 0
+      ? `Senkrechter Einfall (α₁ = 0°): Es gibt keine Tangentialkomponente (${fluxSym}_t = ${fieldSym}_t = 0) – die Feldlinien gehen ungeknickt durch. Nur ${fieldSym}_n springt um den Faktor ${matSym}₁/${matSym}₂.`
+      : kappa2 > kappa1
+      ? `Medium 2 hat ein ${fmt(ratioK21, 1)}× größeres ${matSym} als Medium 1 → die Feldlinien knicken vom Lot weg (α₂ = ${fmt(alpha2Deg, 1)}° > α₁ = ${alpha1Deg}°). In Medium 2 wird ${fieldSym}_n kleiner, während ${fluxSym}_t ansteigt.`
+      : kappa2 < kappa1
+      ? `Medium 2 hat ein kleineres ${matSym} als Medium 1 (Faktor ${fmt(ratioK21, 2)}) → die Feldlinien knicken zum Lot hin (α₂ = ${fmt(alpha2Deg, 1)}° < α₁ = ${alpha1Deg}°). In Medium 2 steigt ${fieldSym}_n an, während ${fluxSym}_t sinkt.`
+      : `Beide Medien haben denselben Wert (${matSym}₁ = ${matSym}₂ = ${kappa1}${matUnitStr}) → kein Knick (α₂ = α₁ = ${alpha1Deg}°) und kein Sprung bei ${fluxSym} oder ${fieldSym}.`;
+
+  const applyPreset = (k1: number, k2: number, ang: number) => {
+    setKappa1(k1);
+    setKappa2(k2);
+    setAlpha1Deg(ang);
+  };
+
+  return (
+    <div className="rounded-2xl border border-cyan-500/30 bg-slate-950/90 p-4 sm:p-5 space-y-4">
+      {/* Kopfzeile */}
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-2 text-cyan-300 text-xs font-semibold uppercase tracking-wider">
+          <Sliders className="h-4 w-4" />
+          {title}
+        </div>
+        <button
+          type="button"
+          onClick={() => {
+            applyPreset(defM1, defM2, defA1);
+            setMode('J');
+            setShowComponents(true);
+            setShowFieldLines(true);
+          }}
+          className="inline-flex items-center gap-1 rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1 text-xs text-slate-300 hover:bg-slate-800"
+        >
+          <RotateCcw className="h-3 w-3" /> Zurücksetzen
+        </button>
+      </div>
+
+      {/* Modus-Umschalter + Optionen */}
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="grid grid-cols-2 gap-1.5 rounded-xl border border-slate-800 bg-slate-900/80 p-1">
+          <button
+            type="button"
+            onClick={() => setMode('J')}
+            className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
+              mode === 'J'
+                ? 'bg-emerald-500/20 text-emerald-200 ring-1 ring-emerald-400/50'
+                : 'text-slate-400 hover:text-slate-200'
+            }`}
+          >
+            {fluxLabel} {fluxSym} ({fluxSym}₁ₙ = {fluxSym}₂ₙ)
+          </button>
+          <button
+            type="button"
+            onClick={() => setMode('E')}
+            className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
+              mode === 'E'
+                ? 'bg-amber-500/20 text-amber-200 ring-1 ring-amber-400/50'
+                : 'text-slate-400 hover:text-slate-200'
+            }`}
+          >
+            {fieldLabel} {fieldSym} ({fieldSym}₁ₜ = {fieldSym}₂ₜ)
+          </button>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-3 text-xs text-slate-300">
+          <label className="inline-flex cursor-pointer items-center gap-1.5">
+            <input
+              type="checkbox"
+              checked={showComponents}
+              onChange={(e) => setShowComponents(e.target.checked)}
+              className="accent-cyan-400"
+            />
+            Komponenten (n, t)
+          </label>
+          <label className="inline-flex cursor-pointer items-center gap-1.5">
+            <input
+              type="checkbox"
+              checked={showFieldLines}
+              onChange={(e) => setShowFieldLines(e.target.checked)}
+              className="accent-cyan-400"
+            />
+            Feldlinien
+          </label>
+        </div>
+      </div>
+
+      {/* Schnell-Presets */}
+      <div className="flex flex-wrap gap-1.5 text-[11px]">
+        {presets.map((p, idx) => (
+          <button
+            key={idx}
+            type="button"
+            onClick={() => applyPreset(p.m1, p.m2, p.alpha1)}
+            className="rounded-lg border border-slate-800 bg-slate-900/80 px-2.5 py-1 text-slate-300 hover:border-cyan-500/40 hover:text-cyan-200"
+          >
+            {p.label}
+          </button>
+        ))}
+      </div>
+
+      {/* 3 Slider */}
+      <div className="grid gap-3 sm:grid-cols-3">
+        <label className="block rounded-xl border border-slate-800 bg-slate-900/70 p-3">
+          <div className="mb-1 flex justify-between text-xs">
+            <span className="text-slate-300">Medium 1 ({matSym}₁, links)</span>
+            <span className="font-mono font-bold text-amber-300">
+              {kappa1}{matUnitStr}
+            </span>
+          </div>
+          <input
+            type="range"
+            min={matMin}
+            max={matMax}
+            step={matStep}
+            value={kappa1}
+            onChange={(e) => setKappa1(Number(e.target.value))}
+            className="w-full accent-amber-400"
+          />
+        </label>
+
+        <label className="block rounded-xl border border-slate-800 bg-slate-900/70 p-3">
+          <div className="mb-1 flex justify-between text-xs">
+            <span className="text-slate-300">Medium 2 ({matSym}₂, rechts)</span>
+            <span className="font-mono font-bold text-cyan-300">
+              {kappa2}{matUnitStr}
+            </span>
+          </div>
+          <input
+            type="range"
+            min={matMin}
+            max={matMax}
+            step={matStep}
+            value={kappa2}
+            onChange={(e) => setKappa2(Number(e.target.value))}
+            className="w-full accent-cyan-400"
+          />
+        </label>
+
+        <label className="block rounded-xl border border-slate-800 bg-slate-900/70 p-3">
+          <div className="mb-1 flex justify-between text-xs">
+            <span className="text-slate-300">Einfallswinkel α₁</span>
+            <span className="font-mono font-bold text-emerald-300">{alpha1Deg}°</span>
+          </div>
+          <input
+            type="range"
+            min={0}
+            max={75}
+            step={1}
+            value={alpha1Deg}
+            onChange={(e) => setAlpha1Deg(Number(e.target.value))}
+            className="w-full accent-emerald-400"
+          />
+        </label>
+      </div>
+
+      {/* Interaktive SVG-Visualisierung */}
+      <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-2 sm:p-3">
+        <svg viewBox={`0 0 ${W} ${H}`} className="w-full">
+          <defs>
+            <clipPath id="boundary-clip-left">
+              <rect x={boxX} y={boxY} width={cx - boxX} height={boxH} />
+            </clipPath>
+            <clipPath id="boundary-clip-right">
+              <rect x={cx} y={boxY} width={boxX + boxW - cx} height={boxH} />
+            </clipPath>
+          </defs>
+
+          {/* Rahmen */}
+          <rect x={boxX} y={boxY} width={boxW} height={boxH} rx={10} fill="#0f172a" stroke="#1e293b" strokeWidth="1.2" />
+
+          {/* Medium 1 (links) & Medium 2 (rechts) */}
+          <rect
+            x={boxX}
+            y={boxY}
+            width={cx - boxX}
+            height={boxH}
+            fill={kappa1 >= kappa2 ? '#0ea5e9' : '#f59e0b'}
+            fillOpacity={op1}
+          />
+          <rect
+            x={cx}
+            y={boxY}
+            width={boxX + boxW - cx}
+            height={boxH}
+            fill={kappa2 >= kappa1 ? '#0ea5e9' : '#f59e0b'}
+            fillOpacity={op2}
+          />
+
+          {/* Parallele Hintergrund-Feldlinien */}
+          {showFieldLines && (
+            <g opacity={0.32}>
+              {fieldLineOffsets.map((off) => {
+                const yMid = cy + off;
+                const x1 = cx - rayLen * Math.cos(a1);
+                const y1 = yMid + rayLen * Math.sin(a1);
+                const x2 = cx + rayLen * Math.cos(a2);
+                const y2 = yMid - rayLen * Math.sin(a2);
+                return (
+                  <g key={`fl-${off}`}>
+                    <line
+                      x1={x1}
+                      y1={y1}
+                      x2={cx}
+                      y2={yMid}
+                      stroke="#38bdf8"
+                      strokeWidth="1.3"
+                      clipPath="url(#boundary-clip-left)"
+                    />
+                    <line
+                      x1={cx}
+                      y1={yMid}
+                      x2={x2}
+                      y2={y2}
+                      stroke="#38bdf8"
+                      strokeWidth="1.3"
+                      clipPath="url(#boundary-clip-right)"
+                    />
+                  </g>
+                );
+              })}
+            </g>
+          )}
+
+          {/* Grenzfläche & Lot */}
+          <line x1={cx} y1={boxY} x2={cx} y2={boxY + boxH} stroke="#e2e8f0" strokeWidth="2.2" />
+          <text x={cx} y={boxY + 14} textAnchor="middle" className="fill-slate-200 text-[10.5px] font-semibold">
+            Grenzfläche
+          </text>
+
+          <line
+            x1={boxX + 12}
+            y1={cy}
+            x2={boxX + boxW - 12}
+            y2={cy}
+            stroke="#64748b"
+            strokeWidth="1.3"
+            strokeDasharray="5 4"
+          />
+          <text x={boxX + boxW - 16} y={cy + 14} textAnchor="end" className="fill-slate-400 text-[10.5px]">
+            Lot (n)
+          </text>
+
+          {/* Medien-Labels */}
+          <text x={boxX + 12} y={boxY + 20} className="fill-amber-300 text-[12px] font-bold">
+            Medium 1 ({matSym}₁ = {kappa1}{matUnitStr})
+          </text>
+          <text x={boxX + 12} y={boxY + 34} className="fill-slate-400 text-[10px]">
+            {kappa1 > kappa2 ? betterLabel : kappa1 < kappa2 ? worseLabel : `gleiches ${matSym}`}
+          </text>
+
+          <text x={boxX + boxW - 12} y={boxY + 20} textAnchor="end" className="fill-cyan-300 text-[12px] font-bold">
+            Medium 2 ({matSym}₂ = {kappa2}{matUnitStr})
+          </text>
+          <text x={boxX + boxW - 12} y={boxY + 34} textAnchor="end" className="fill-slate-400 text-[10px]">
+            {kappa2 > kappa1 ? betterLabel : kappa2 < kappa1 ? worseLabel : `gleiches ${matSym}`}
+          </text>
+
+          {/* Winkelbögen α1 und α2 */}
+          {alpha1Deg > 1 && (
+            <g>
+              <path
+                d={`M ${(cx - arcR1).toFixed(1)} ${cy} A ${arcR1} ${arcR1} 0 0 0 ${(cx - arcR1 * Math.cos(a1)).toFixed(1)} ${(cy + arcR1 * Math.sin(a1)).toFixed(1)}`}
+                fill="none"
+                stroke="#fbbf24"
+                strokeWidth="2"
+              />
+              <text
+                x={cx - (arcR1 + 14) * Math.cos(a1 / 2)}
+                y={cy + (arcR1 + 14) * Math.sin(a1 / 2) + 4}
+                textAnchor="middle"
+                className="fill-amber-300 text-[11px] font-bold"
+              >
+                α₁
+              </text>
+            </g>
+          )}
+
+          {alpha2Deg > 1 && (
+            <g>
+              <path
+                d={`M ${(cx + arcR2).toFixed(1)} ${cy} A ${arcR2} ${arcR2} 0 0 0 ${(cx + arcR2 * Math.cos(a2)).toFixed(1)} ${(cy - arcR2 * Math.sin(a2)).toFixed(1)}`}
+                fill="none"
+                stroke="#38bdf8"
+                strokeWidth="2"
+              />
+              <text
+                x={cx + (arcR2 + 15) * Math.cos(a2 / 2)}
+                y={cy - (arcR2 + 15) * Math.sin(a2 / 2) + 4}
+                textAnchor="middle"
+                className="fill-cyan-300 text-[11px] font-bold"
+              >
+                α₂
+              </text>
+            </g>
+          )}
+
+          {/* Komponentenzerlegung (n & t) */}
+          {showComponents && (
+            <g>
+              {dy1 > 2 && (
+                <line x1={p1x} y1={p1y} x2={p1x} y2={cy} stroke="#475569" strokeDasharray="3 3" strokeWidth="1" />
+              )}
+              {dy2 > 2 && (
+                <line x1={p2x} y1={p2y} x2={p2x} y2={cy} stroke="#475569" strokeDasharray="3 3" strokeWidth="1" />
+              )}
+
+              {/* Normalkomponenten */}
+              <line
+                x1={p1x}
+                y1={cy}
+                x2={cx - 4}
+                y2={cy}
+                stroke={mode === 'J' ? '#34d399' : '#fb7185'}
+                strokeWidth="2.4"
+              />
+              <polygon
+                points={arrowPoints(p1x, cy, cx - 1, cy, 8)}
+                fill={mode === 'J' ? '#34d399' : '#fb7185'}
+              />
+              <text
+                x={(p1x + cx) / 2}
+                y={cy - 8}
+                textAnchor="middle"
+                className={`text-[10.5px] font-bold ${mode === 'J' ? 'fill-emerald-300' : 'fill-rose-300'}`}
+              >
+                {mode === 'J' ? `${fluxSym}₁ₙ` : `${fieldSym}₁ₙ`}
+              </text>
+
+              <line
+                x1={cx + 2}
+                y1={cy}
+                x2={p2x - 4}
+                y2={cy}
+                stroke={mode === 'J' ? '#34d399' : '#fb7185'}
+                strokeWidth="2.4"
+              />
+              <polygon
+                points={arrowPoints(cx, cy, p2x, cy, 8)}
+                fill={mode === 'J' ? '#34d399' : '#fb7185'}
+              />
+              <text
+                x={(cx + p2x) / 2}
+                y={cy + 16}
+                textAnchor="middle"
+                className={`text-[10.5px] font-bold ${mode === 'J' ? 'fill-emerald-300' : 'fill-rose-300'}`}
+              >
+                {mode === 'J' ? `${fluxSym}₂ₙ (= ${fluxSym}₁ₙ)` : `${fieldSym}₂ₙ`}
+              </text>
+
+              {/* Tangentialkomponenten */}
+              {dy1 > 6 && (
+                <g>
+                  <line
+                    x1={p1x}
+                    y1={p1y}
+                    x2={p1x}
+                    y2={cy + 5}
+                    stroke={mode === 'E' ? '#34d399' : '#fbbf24'}
+                    strokeWidth="2.2"
+                  />
+                  <polygon
+                    points={arrowPoints(p1x, p1y, p1x, cy + 1, 7.5)}
+                    fill={mode === 'E' ? '#34d399' : '#fbbf24'}
+                  />
+                  <text
+                    x={p1x - 8}
+                    y={(p1y + cy) / 2 + 4}
+                    textAnchor="end"
+                    className={`text-[10.5px] font-bold ${mode === 'E' ? 'fill-emerald-300' : 'fill-amber-300'}`}
+                  >
+                    {mode === 'J' ? `${fluxSym}₁ₜ` : `${fieldSym}₁ₜ`}
+                  </text>
+                </g>
+              )}
+
+              {dy2 > 6 && (
+                <g>
+                  <line
+                    x1={p2x}
+                    y1={cy}
+                    x2={p2x}
+                    y2={p2y + 5}
+                    stroke={mode === 'E' ? '#34d399' : '#fbbf24'}
+                    strokeWidth="2.2"
+                  />
+                  <polygon
+                    points={arrowPoints(p2x, cy, p2x, p2y + 1, 7.5)}
+                    fill={mode === 'E' ? '#34d399' : '#fbbf24'}
+                  />
+                  <text
+                    x={p2x + 8}
+                    y={(cy + p2y) / 2 + 4}
+                    textAnchor="start"
+                    className={`text-[10.5px] font-bold ${mode === 'E' ? 'fill-emerald-300' : 'fill-amber-300'}`}
+                  >
+                    {mode === 'J' ? `${fluxSym}₂ₜ` : `${fieldSym}₂ₜ (= ${fieldSym}₁ₜ)`}
+                  </text>
+                </g>
+              )}
+            </g>
+          )}
+
+          {/* Hauptvektor 1 (einfallend) */}
+          <line
+            x1={p1x}
+            y1={p1y}
+            x2={cx - (dx1 / Math.max(len1, 1)) * 6}
+            y2={cy + (dy1 / Math.max(len1, 1)) * 6}
+            stroke={mode === 'J' ? '#22d3ee' : '#f59e0b'}
+            strokeWidth="3.2"
+          />
+          <polygon
+            points={arrowPoints(p1x, p1y, cx, cy, 11)}
+            fill={mode === 'J' ? '#22d3ee' : '#f59e0b'}
+          />
+          <text
+            x={p1x + dx1 * 0.45}
+            y={p1y - dy1 * 0.45 + 18}
+            textAnchor="middle"
+            className={`text-[13px] font-extrabold ${mode === 'J' ? 'fill-cyan-300' : 'fill-amber-300'}`}
+          >
+            {mode === 'J' ? `${fluxSym}₁` : `${fieldSym}₁`}
+          </text>
+
+          {/* Hauptvektor 2 (gebrochen) */}
+          <line
+            x1={cx}
+            y1={cy}
+            x2={p2x - (dx2 / Math.max(len2, 1)) * 6}
+            y2={p2y + (dy2 / Math.max(len2, 1)) * 6}
+            stroke={mode === 'J' ? '#22d3ee' : '#f59e0b'}
+            strokeWidth="3.2"
+          />
+          <polygon
+            points={arrowPoints(cx, cy, p2x, p2y, 11)}
+            fill={mode === 'J' ? '#22d3ee' : '#f59e0b'}
+          />
+          <text
+            x={cx + dx2 * 0.52 - 12}
+            y={cy - dy2 * 0.52 - 10}
+            textAnchor="middle"
+            className={`text-[13px] font-extrabold ${mode === 'J' ? 'fill-cyan-300' : 'fill-amber-300'}`}
+          >
+            {mode === 'J' ? `${fluxSym}₂` : `${fieldSym}₂`}
+          </text>
+
+          {/* Durchstoßpunkt */}
+          <circle cx={cx} cy={cy} r={3.8} fill="#f8fafc" />
+
+          {/* Stetigkeits-Hinweis im SVG unten */}
+          <rect
+            x={boxX + 12}
+            y={boxY + boxH - 30}
+            width={250}
+            height={22}
+            rx={6}
+            fill="#020617"
+            fillOpacity={0.85}
+            stroke={mode === 'J' ? '#34d399' : '#334155'}
+            strokeWidth="1.2"
+          />
+          <text
+            x={boxX + 137}
+            y={boxY + boxH - 15.5}
+            textAnchor="middle"
+            className={`text-[10.5px] font-semibold ${mode === 'J' ? 'fill-emerald-300' : 'fill-slate-400'}`}
+          >
+            Normal stetig: {fluxSym}₁ₙ = {fluxSym}₂ₙ ({fmt(J1n, 2)} {fluxUnit})
+          </text>
+
+          <rect
+            x={boxX + boxW - 262}
+            y={boxY + boxH - 30}
+            width={250}
+            height={22}
+            rx={6}
+            fill="#020617"
+            fillOpacity={0.85}
+            stroke={mode === 'E' ? '#34d399' : '#334155'}
+            strokeWidth="1.2"
+          />
+          <text
+            x={boxX + boxW - 137}
+            y={boxY + boxH - 15.5}
+            textAnchor="middle"
+            className={`text-[10.5px] font-semibold ${mode === 'E' ? 'fill-emerald-300' : 'fill-slate-400'}`}
+          >
+            Tangential stetig: {fieldSym}₁ₜ = {fieldSym}₂ₜ ({fmt(E1t, 2)} {fieldUnit})
+          </text>
+        </svg>
+      </div>
+
+      {/* Live-Kennwerte */}
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-center">
+        <div className="rounded-xl border border-slate-800 bg-slate-900/80 p-2.5">
+          <div className="text-[11px] text-slate-400">Brechungswinkel α₂</div>
+          <div className="font-mono text-base font-bold text-cyan-300">{fmt(alpha2Deg, 1)}°</div>
+          <div className="text-[10px] text-slate-500">
+            tan(α₁)/tan(α₂) = {fmt(kappa1 / kappa2, 2)}
+          </div>
+        </div>
+        <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/5 p-2.5">
+          <div className="text-[11px] text-emerald-300">{fluxSym}₁ₙ = {fluxSym}₂ₙ (stetig)</div>
+          <div className="font-mono text-base font-bold text-emerald-300">{fmt(J1n, 2)} {fluxUnit}</div>
+          <div className="text-[10px] text-slate-400">|{fluxSym}₁|={fmt(J1Mag, 1)} → |{fluxSym}₂|={fmt(J2Mag, 1)}</div>
+        </div>
+        <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/5 p-2.5">
+          <div className="text-[11px] text-emerald-300">{fieldSym}₁ₜ = {fieldSym}₂ₜ (stetig)</div>
+          <div className="font-mono text-base font-bold text-emerald-300">{fmt(E1t, 2)} {fieldUnit}</div>
+          <div className="text-[10px] text-slate-400">|{fieldSym}₁|={fmt(E1Mag, 2)} → |{fieldSym}₂|={fmt(E2Mag, 2)}</div>
+        </div>
+        <div className="rounded-xl border border-slate-800 bg-slate-900/80 p-2.5">
+          <div className="text-[11px] text-slate-400">Sprung an Grenze</div>
+          <div className="font-mono text-xs font-bold text-amber-300 mt-1">
+            {fluxSym}ₜ: {fmt(J1t, 1)} → {fmt(J2t, 1)}
+          </div>
+          <div className="font-mono text-xs font-bold text-rose-300">
+            {fieldSym}ₙ: {fmt(E1n, 2)} → {fmt(E2n, 2)}
+          </div>
+        </div>
+      </div>
+
+      {/* Dynamische Einordnung */}
+      <div className="rounded-xl border border-cyan-500/25 bg-cyan-500/10 px-3.5 py-2.5 text-xs text-cyan-100">
+        {statusText}
+      </div>
+    </div>
+  );
+};
+
+/* ============================================================================
  * DISPATCHER
  * ========================================================================== */
 export const InteractiveWidget: React.FC<{ config: InteractiveWidgetConfig }> = ({ config }) => {
@@ -1284,6 +1940,8 @@ export const InteractiveWidget: React.FC<{ config: InteractiveWidgetConfig }> = 
       return <VoltageDividerWidget />;
     case 'capacitor-dielectric':
       return <CapacitorDielectricWidget />;
+    case 'current-boundary':
+      return <CurrentBoundaryWidget config={config} />;
     case 'complex-plane':
       return <ComplexPlaneWidget />;
     case 'python-floor-div':

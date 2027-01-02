@@ -35,6 +35,7 @@ const VALID_WIDGET_TYPES = new Set([
   'ohms-law',
   'voltage-divider',
   'capacitor-dielectric',
+  'current-boundary',
   'complex-plane',
   'python-floor-div',
   'formula-explorer',

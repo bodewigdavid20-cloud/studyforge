@@ -85,9 +85,10 @@ Alle Textfelder (`content`, `question`, `options[]`, `explanation`, `scenario`, 
 1. **`"ohms-law"`**: Interaktive Slider für $U$ und $R$ mit Live-Kennlinie $I(U)$, Arbeitspunkt, Leistungsfläche $P = U \cdot I$ und Mini-Schaltkreis.
 2. **`"voltage-divider"`**: Interaktive Kennlinie $U_2(k)$ eines belasteten Spannungsteilers / Potentiometers mit Slidern für $U_0$, $R_{\text{ges}}$, $k$ und Lastwiderstand $R_B$ (inkl. Leerlauf-Vergleich, Belastungsfehler $\Delta U$ und Strömen $I_1, I_2, I_B$).
 3. **`"capacitor-dielectric"`**: Plattenkondensator mit Umschalter „Quelle verbunden ($U = \text{konst.}$)“ vs. „Quelle getrennt ($Q = \text{konst.}$)“, Slidern für $\varepsilon_r$, $d$, $U_0$ und Live-Wirkung auf $C, Q, D, E, U, W$.
-4. **`"complex-plane"`**: Gaußsche Zahlenebene mit Slidern für $a = \operatorname{Re}(z)$ und $b = \operatorname{Im}(z)$, Live-Polarform $r e^{\mathrm{i}\varphi}$, Quadranten-Regel für $\varphi \in (-\pi, \pi]$ und konjugierter Zahl $\overline{z}$.
-5. **`"python-floor-div"`**: Zahlenstrahl-Visualizer für Python `/` vs. `//` (Richtung $-\infty$) vs. `int()` vs. `%` mit Slidern für Dividend $a$ und Divisor $b$.
-6. **`"formula-explorer"`**: Generisches, rein per JSON konfigurierbares Slider- & Funktionsplot-Widget für beliebige neue Themen! Format:
+4. **`"current-boundary"`**: Interaktive Grenzfläche zweier Leiter ($\kappa_1 \neq \kappa_2$) im elektrischen Strömungsfeld mit Slidern für $\kappa_1, \kappa_2, \alpha_1$, Umschalter zwischen $\vec{J}$- und $\vec{E}$-Ansicht, einblendbaren Normal-/Tangentialkomponenten ($J_{1n}=J_{2n}$, $E_{1t}=E_{2t}$) und Live-Brechungsgesetz $\frac{\tan\alpha_1}{\tan\alpha_2} = \frac{\kappa_1}{\kappa_2}$.
+5. **`"complex-plane"`**: Gaußsche Zahlenebene mit Slidern für $a = \operatorname{Re}(z)$ und $b = \operatorname{Im}(z)$, Live-Polarform $r e^{\mathrm{i}\varphi}$, Quadranten-Regel für $\varphi \in (-\pi, \pi]$ und konjugierter Zahl $\overline{z}$.
+6. **`"python-floor-div"`**: Zahlenstrahl-Visualizer für Python `/` vs. `//` (Richtung $-\infty$) vs. `int()` vs. `%` mit Slidern für Dividend $a$ und Divisor $b$.
+7. **`"formula-explorer"`**: Generisches, rein per JSON konfigurierbares Slider- & Funktionsplot-Widget für beliebige neue Themen! Format:
    ```json
    {
      "type": "formula-explorer",

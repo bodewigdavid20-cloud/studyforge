@@ -100,6 +100,7 @@ export type InteractiveWidgetType =
   | 'ohms-law'
   | 'voltage-divider'
   | 'capacitor-dielectric'
+  | 'current-boundary'
   | 'complex-plane'
   | 'python-floor-div'
   | 'formula-explorer';
@@ -133,6 +134,34 @@ export interface FormulaPlotDef {
   highlightX?: string;
 }
 
+export interface BoundaryPresetDef {
+  label: string;
+  m1: number;
+  m2: number;
+  alpha1: number;
+}
+
+export interface BoundaryWidgetConfig {
+  title?: string;
+  materialSymbol?: string;
+  materialUnit?: string;
+  materialMin?: number;
+  materialMax?: number;
+  materialStep?: number;
+  defaultM1?: number;
+  defaultM2?: number;
+  defaultAlpha1?: number;
+  fluxSymbol?: string;
+  fluxLabel?: string;
+  fluxUnit?: string;
+  fieldSymbol?: string;
+  fieldLabel?: string;
+  fieldUnit?: string;
+  betterLabel?: string;
+  worseLabel?: string;
+  presets?: BoundaryPresetDef[];
+}
+
 export interface InteractiveWidgetConfig {
   type: InteractiveWidgetType;
   title?: string;
@@ -140,6 +169,7 @@ export interface InteractiveWidgetConfig {
   sliders?: FormulaSliderDef[];
   outputs?: FormulaOutputDef[];
   plot?: FormulaPlotDef;
+  boundaryConfig?: BoundaryWidgetConfig;
 }
 
 export interface GuideCallout {

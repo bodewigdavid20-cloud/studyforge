@@ -1,6 +1,6 @@
 // StudyForge Offline Service Worker (PWA)
 // PRECACHE_ASSETS wird beim Vite-Build automatisch mit allen JS/CSS/KaTeX-Dateien gefüllt.
-const CACHE_NAME = 'studyforge-pwa-v1';
+const CACHE_NAME = 'etmi-labor-pwa-v3';
 const PRECACHE_ASSETS = __PRECACHE_MANIFEST__;
 
 self.addEventListener('install', (event) => {
